@@ -76,6 +76,13 @@ def classify_access(work: dict[str, Any], abstract: str | None) -> AccessStatus:
     return AccessStatus.METADATA_ONLY
 
 
+def oa_pdf_urls(work: dict[str, Any]) -> list[str]:
+    """Toutes les copies PDF ouvertes connues d'OpenAlex (éditeur, dépôts, archives), meilleure d'abord."""
+    urls = [(work.get("best_oa_location") or {}).get("pdf_url")]
+    urls += [loc.get("pdf_url") for loc in work.get("locations") or [] if loc.get("is_oa")]
+    return list(dict.fromkeys(u for u in urls if u))
+
+
 def parse_work(work: dict[str, Any], rank: int, retrieved_at: datetime) -> Paper:
     abstract = reconstruct_abstract(work.get("abstract_inverted_index"))
     oa = work.get("open_access") or {}
@@ -108,6 +115,7 @@ def parse_work(work: dict[str, Any], rank: int, retrieved_at: datetime) -> Paper
         oa_status=oa.get("oa_status"),
         oa_url=oa.get("oa_url"),
         pdf_url=best.get("pdf_url"),
+        oa_pdf_urls=oa_pdf_urls(work),
         license=loc.get("license"),
         version=loc.get("version"),
         landing_page_url=primary.get("landing_page_url") or loc.get("landing_page_url"),
@@ -238,6 +246,11 @@ class OpenAlexClient:
             cost_usd=0.0 if from_cache else float(meta.get("cost_usd") or 0.0),
             from_cache=from_cache,
         )
+
+    def get_oa_pdf_urls(self, openalex_id: str) -> list[str]:
+        """Consultation d'un article par identifiant (gratuite chez OpenAlex)."""
+        work = self._get(f"/works/{openalex_id}", {"select": "id,best_oa_location,locations"})
+        return oa_pdf_urls(work)
 
     def iter_pages(self, filter_str: str, per_page: int = MAX_PER_PAGE) -> Iterator[Page]:
         cursor: str | None = "*"

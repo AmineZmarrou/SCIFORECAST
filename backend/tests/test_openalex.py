@@ -62,6 +62,16 @@ def test_parse_work_keeps_provenance():
     assert p.rank == 3
 
 
+def test_all_open_pdf_locations_collected():
+    w = make_work(1, best_oa_location={"pdf_url": "https://a/x.pdf"}, locations=[
+        {"is_oa": True, "pdf_url": "https://a/x.pdf"},
+        {"is_oa": True, "pdf_url": "https://repo/y.pdf"},
+        {"is_oa": False, "pdf_url": "https://paywall/z.pdf"},
+    ])
+    p = parse_work(w, rank=1, retrieved_at=NOW)
+    assert p.oa_pdf_urls == ["https://a/x.pdf", "https://repo/y.pdf"]
+
+
 def test_arxiv_doi_flagged_as_preprint():
     p = parse_work(make_work(1, doi="https://doi.org/10.48550/arXiv.2101.00001"), rank=1, retrieved_at=NOW)
     assert p.is_preprint is True

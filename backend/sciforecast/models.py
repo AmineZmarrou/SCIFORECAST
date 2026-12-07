@@ -92,6 +92,7 @@ class Paper(BaseModel):
     oa_status: str | None = None
     oa_url: str | None = None
     pdf_url: str | None = None
+    oa_pdf_urls: list[str] = Field(default_factory=list)  # toutes les copies PDF ouvertes connues
     license: str | None = None
     version: str | None = None
     landing_page_url: str | None = None

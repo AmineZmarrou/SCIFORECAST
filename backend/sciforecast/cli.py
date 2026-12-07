@@ -13,7 +13,10 @@ from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
 from .collect import collect
-from .config import PILOT_LANGUAGES, PILOT_QUERY, PILOT_TYPES, PILOT_YEAR_END, PILOT_YEAR_START, Settings, get_settings
+from .config import (
+    PILOT_LANGUAGES, PILOT_QUERY, PILOT_SESSION_ID, PILOT_TYPES, PILOT_YEAR_END, PILOT_YEAR_START, Settings,
+    get_settings,
+)
 from .connectors.openalex import OpenAlexClient
 from .export import export_corpus
 from .models import AccessFilter, SearchFilters
@@ -37,6 +40,22 @@ def _parser() -> argparse.ArgumentParser:
     c.add_argument("--max-cost-usd", type=float, default=None, help="remplace MAX_COST_USD_PER_SESSION")
     c.add_argument("--no-cache", action="store_true")
     c.add_argument("--no-db", action="store_true", help="exporter en fichiers uniquement")
+
+    g = sub.add_parser("ingest", help="Télécharger (accès ouvert), extraire, découper et indexer une session")
+    g.add_argument("--session", default=PILOT_SESSION_ID)
+    g.add_argument("--limit", type=int, default=None, help="nombre d'articles (par rang)")
+    g.add_argument("--force", action="store_true", help="tout retraiter au lieu de reprendre")
+
+    s = sub.add_parser("search", help="Recherche hybride dans les fragments indexés")
+    s.add_argument("query")
+    s.add_argument("--limit", type=int, default=5)
+
+    f = sub.add_parser("fiches", help="Générer les fiches scientifiques avec le LLM")
+    f.add_argument("--session", default=PILOT_SESSION_ID)
+    f.add_argument("--limit", type=int, default=20)
+    f.add_argument("--force", action="store_true", help="régénérer les fiches existantes")
+    f.add_argument("--reverify", action="store_true",
+                   help="revérifier les fiches existantes sans rappeler le LLM")
     return p
 
 
@@ -138,7 +157,134 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "init-db":
         return _init_db(settings)
+    if args.command == "ingest":
+        return _ingest(args, settings)
+    if args.command == "search":
+        return _search(args, settings)
+    if args.command == "fiches":
+        return _fiches(args, settings)
     return _collect(args, settings)
+
+
+def _open_index(settings: Settings):
+    from .index.qdrant_index import open_index
+
+    return open_index(settings.sciforecast_data_dir, settings.embedding_model, settings.sparse_model)
+
+
+def _ingest(args: argparse.Namespace, settings: Settings) -> int:
+    from .documents.fetch import make_http_client
+    from .documents.ingest import ingest_session, load_papers
+
+    corpus = settings.sciforecast_data_dir / "corpus" / args.session
+    if not (corpus / "papers.json").exists():
+        print(f"Session introuvable : {corpus}", file=sys.stderr)
+        return 2
+    papers = sorted(load_papers(corpus), key=lambda p: p.rank)[: args.limit]
+    papers = _enrich_pdf_urls(papers, settings)
+    index = _open_index(settings)
+    with make_http_client(settings.download_timeout_s) as http:
+        stats = ingest_session(
+            papers, settings.sciforecast_data_dir / "documents" / args.session,
+            settings.sciforecast_data_dir / "documents" / "pdf", http, index,
+            settings.download_max_mb, settings.chunk_chars, settings.chunk_overlap_chars, force=args.force,
+        )
+    print(f"Ingestion {args.session} : {stats}")
+    print(f"  Fragments dans l'index : {index.count()}")
+    return 0
+
+
+def _enrich_pdf_urls(papers, settings: Settings):
+    """Complète les liens PDF ouverts des articles collectés avant l'ajout du champ (corpus inchangé)."""
+    from .connectors.openalex import OpenAlexError
+    from .models import AccessStatus
+
+    missing = [p for p in papers if p.access_status is AccessStatus.FULL_TEXT and not p.oa_pdf_urls]
+    if not missing:
+        return papers
+    enriched = {}
+    with OpenAlexClient(
+        base_url=settings.openalex_base_url,
+        api_key=settings.openalex_api_key.get_secret_value() if settings.openalex_api_key else None,
+        mailto=settings.openalex_mailto, timeout_s=settings.openalex_timeout_s,
+        max_retries=settings.openalex_max_retries,
+    ) as client:
+        for p in missing:
+            try:
+                enriched[p.openalex_id] = client.get_oa_pdf_urls(p.openalex_id)
+            except OpenAlexError as exc:
+                print(f"  Liens PDF non complétés pour {p.openalex_id} : {exc}", file=sys.stderr)
+    print(f"  Liens PDF ouverts complétés pour {len(enriched)} articles (consultations gratuites)")
+    return [p.model_copy(update={"oa_pdf_urls": enriched[p.openalex_id]}) if p.openalex_id in enriched else p
+            for p in papers]
+
+
+def _search(args: argparse.Namespace, settings: Settings) -> int:
+    index = _open_index(settings)
+    for hit in index.search(args.query, limit=args.limit):
+        c = hit.chunk
+        loc = f"{c.section}" + (f", p.{c.page_start}" if c.page_start else "")
+        print(f"[{hit.score:.3f}] {c.chunk_id} ({c.content_level}, {loc})\n    {c.text[:220]}...")
+    return 0
+
+
+def _fiches(args: argparse.Namespace, settings: Settings) -> int:
+    from .analysis.fiche import Fiche, generate_fiche, render_markdown, reverify, support_stats
+    from .documents.ingest import load_chunks, load_documents, load_papers
+    from .llm.client import LLMClient, LLMError
+
+    data = settings.sciforecast_data_dir
+    corpus = data / "corpus" / args.session
+    docs_dir = data / "documents" / args.session
+    if not (docs_dir / "chunks.jsonl").exists():
+        print("Lancez d'abord : python -m sciforecast.cli ingest", file=sys.stderr)
+        return 2
+    if settings.llm_api_key is None and "localhost" not in settings.llm_base_url:
+        print("GROQ_API_KEY (ou LLM_API_KEY) absente du fichier .env.", file=sys.stderr)
+        return 2
+
+    papers = {p.openalex_id: p for p in load_papers(corpus)}
+    chunks = load_chunks(docs_dir)
+    levels = {d.paper_id: d.content_level for d in load_documents(docs_dir)}
+    # Priorité aux articles en texte intégral, puis par rang de pertinence.
+    todo = sorted((pid for pid in chunks if pid in papers),
+                  key=lambda pid: (levels.get(pid) != "full_text", papers[pid].rank))[: args.limit]
+
+    out = data / "fiches" / args.session
+    out.mkdir(parents=True, exist_ok=True)
+    index = _open_index(settings)
+    kept_total = proposed_total = failures = 0
+    with LLMClient(settings.llm_base_url, settings.llm_model,
+                   settings.llm_api_key.get_secret_value() if settings.llm_api_key else None,
+                   settings.llm_timeout_s, settings.llm_max_retries) as llm:
+        for i, pid in enumerate(todo, start=1):
+            path = out / f"{pid}.json"
+            if path.exists() and not args.force:
+                fiche = Fiche.model_validate_json(path.read_text(encoding="utf-8"))
+                if args.reverify:
+                    fiche = reverify(fiche, chunks[pid])
+                    path.write_text(fiche.model_dump_json(indent=2), encoding="utf-8")
+                    (out / f"{pid}.md").write_text(render_markdown(fiche), encoding="utf-8")
+            elif args.reverify:
+                continue
+            else:
+                try:
+                    fiche = generate_fiche(papers[pid], chunks[pid], levels.get(pid, "abstract"), llm, index)
+                except LLMError as exc:
+                    failures += 1
+                    print(f"[{i}/{len(todo)}] {pid} : ÉCHEC LLM ({exc})", file=sys.stderr)
+                    continue
+                path.write_text(fiche.model_dump_json(indent=2), encoding="utf-8")
+                (out / f"{pid}.md").write_text(render_markdown(fiche), encoding="utf-8")
+            kept, proposed = support_stats(fiche)
+            kept_total += kept
+            proposed_total += proposed
+            print(f"[{i}/{len(todo)}] {pid} ({fiche.content_level}) : {kept}/{proposed} affirmations vérifiées")
+
+    rate = kept_total / proposed_total if proposed_total else 0.0
+    print(f"Fiches : {len(todo) - failures}/{len(todo)} | affirmations conservées : {kept_total}/{proposed_total} "
+          f"({rate:.0%}) | dossier : {out}")
+    return 0 if failures == 0 else 1
 
 
 if __name__ == "__main__":

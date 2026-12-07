@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from pydantic import Field, SecretStr
+from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Racine du dépôt : backend/sciforecast/config.py -> parents[2]
@@ -33,6 +33,22 @@ class Settings(BaseSettings):
 
     sciforecast_data_dir: Path = REPO_ROOT / "data"
 
+    # --- LLM (API compatible OpenAI : Groq par défaut, Ollama possible) ---------
+    # Ollama local : LLM_BASE_URL=http://localhost:11434/v1 et LLM_MODEL=qwen3:4b
+    llm_base_url: str = "https://api.groq.com/openai/v1"
+    llm_api_key: SecretStr | None = Field(None, validation_alias=AliasChoices("LLM_API_KEY", "GROQ_API_KEY"))
+    llm_model: str = "openai/gpt-oss-120b"
+    llm_timeout_s: float = Field(120.0, gt=0)
+    llm_max_retries: int = Field(5, ge=0, le=10)
+
+    # --- Documents et index --------------------------------------------------------
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    sparse_model: str = "Qdrant/bm25"
+    download_max_mb: float = Field(25.0, gt=0)
+    download_timeout_s: float = Field(60.0, gt=0)
+    chunk_chars: int = Field(1200, ge=300)
+    chunk_overlap_chars: int = Field(200, ge=0)
+
 
 # Sujet pilote validé : IA explicable (XAI), 2017-2025.
 PILOT_QUERY = '"explainable artificial intelligence" OR "explainable AI"'
@@ -41,6 +57,7 @@ PILOT_YEAR_END = 2025
 PILOT_TYPES = ["article", "preprint", "review"]
 PILOT_LANGUAGES = ["en"]
 PILOT_BACKTEST_CUTOFFS = ["2020-12-31", "2021-12-31", "2022-12-31"]
+PILOT_SESSION_ID = "20261207T192859Z-f44a6e"  # corpus pilote validé en J1
 
 
 def get_settings() -> Settings:

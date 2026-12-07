@@ -194,6 +194,21 @@ Le corpus est exporté dans `data/corpus/<id_session>/` :
 
 Le statut `full_text` signifie qu'OpenAlex signale une version ouverte légitime. Le téléchargement réel aura lieu au jalon J2 ; en cas d'échec, le statut passera à `retrieval_failed`.
 
+## 8 bis. Jalon J2 : documents, index et fiches
+
+Voir [docs/J2_rapport.md](docs/J2_rapport.md).
+
+```powershell
+cd backend
+python -m sciforecast.cli ingest              # PDF ouverts -> fragments -> index Qdrant (reprenable)
+python -m sciforecast.cli search "SHAP instability"
+python -m sciforecast.cli fiches --limit 20   # fiches avec Groq (GROQ_API_KEY dans .env)
+python -m sciforecast.cli fiches --reverify   # revérifier les citations sans rappeler le LLM
+python scripts/audit_sample.py                # grille d'audit humain T02 -> data/audit/
+```
+
+Pour utiliser un LLM local à la place de Groq : `LLM_BASE_URL=http://localhost:11434/v1` et `LLM_MODEL=qwen3:4b` dans `.env`.
+
 ## 9. Critères de réussite globaux
 
 | Test | Critère |

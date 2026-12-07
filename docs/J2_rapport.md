@@ -1,0 +1,57 @@
+# Rapport du jalon J2 : documents, index et fiches
+
+Date : 2026-12-07. Statut : **en attente de l'audit humain (T02)**.
+
+## Chaîne mise en place
+
+| Étape | Outil (gratuit, open source) | Résultat sur le corpus pilote |
+|---|---|---|
+| Récupération légale du texte intégral | httpx ; uniquement les copies PDF ouvertes signalées par OpenAlex (éditeur, dépôts) | 60 PDF récupérés sur 85 articles signalés ouverts |
+| Extraction et sections | PyMuPDF (AGPL) ; bibliographie retirée | sections et pages conservées pour chaque fragment |
+| Découpage | 1 200 caractères, recouvrement 200, coupe en fin de phrase | 4 909 fragments |
+| Index hybride | Qdrant local + BAAI/bge-small-en-v1.5 (MIT) + BM25, fusion RRF | recherche par sens et par mots-clés |
+| Fiches | Groq, `openai/gpt-oss-120b` (Apache 2.0), offre gratuite | 20 fiches |
+| Vérification des citations | code déterministe | 198 / 216 affirmations retrouvées (92 %) |
+
+### Contenu réellement analysé (100 articles)
+
+| Niveau | Articles | Remarque |
+|---|---|---|
+| Texte intégral | 60 | PDF ouvert téléchargé et lisible |
+| Résumé seul | 27 | 15 articles fermés + 12 dont le PDF ouvert n'a pas pu être récupéré (page HTML, 403…) |
+| Aucun contenu | 13 | exclus de l'analyse de contenu, métadonnées conservées |
+
+## Fiches (F08, F09)
+
+- 20 fiches, toutes en texte intégral (priorité donnée au texte intégral, puis au rang de pertinence).
+- Chaque affirmation porte un type (`result`, `opinion`, `prediction`), les identifiants des fragments et une citation.
+- Champs absents marqués « non disponible » : données/contexte dans 10 fiches, méthode dans 6, objectif dans 4. Une grande partie du corpus est faite d'articles de synthèse, sans protocole expérimental.
+- Répartition des types : 124 opinions, 43 résultats, 31 prédictions. Cohérent avec un corpus de revues de littérature.
+- Coût : 0 $. 76 122 tokens au total, environ 3 800 par fiche. Fichiers : `data/fiches/<session>/` (JSON + Markdown).
+
+## Vérification automatique des citations (NF04)
+
+Une affirmation est conservée seulement si sa citation est retrouvée dans les fragments qu'elle cite :
+
+| Type de correspondance | Affirmations | Signification |
+|---|---|---|
+| exacte | 145 | citation présente telle quelle (casse, espaces et typographie normalisés) |
+| normalisée | 9 | identique une fois la ponctuation, les ligatures (ﬁ) et les appels de note du PDF retirés |
+| par segments | 44 | citation avec « ... » dont chaque morceau (au moins 15 caractères) figure dans l'ordre |
+| rejetée | 18 | citation introuvable, mal recopiée ou morceaux trop courts ; listée à part dans la fiche |
+
+Une première version de la vérification, trop stricte, n'en retrouvait que 57 % : les écarts venaient des ligatures du PDF (« ﬁ »), des tirets insécables et des citations avec « ... ». Les fiches ont été revérifiées sans nouvel appel au LLM. Les cas qui doivent toujours échouer sont testés : mot retiré (« not »), chiffre modifié, mot remplacé, ordre inversé, segments trop courts.
+
+## Critère T02 : pas encore validé
+
+T02 demande : 20 fiches auditées, au moins 90 % des affirmations échantillonnées soutenues par la source, aucune référence inventée.
+
+- **Aucune référence inventée : vérifié.** Les identifiants d'article et de fragment sont contrôlés par le code ; les métadonnées (titre, auteurs, DOI) viennent d'OpenAlex, pas du LLM.
+- **90 % d'affirmations soutenues : à auditer.** Le contrôle automatique prouve que la citation existe. Il ne prouve pas que la phrase reformulée par le LLM dit la même chose que la citation, ni que le type est juste. La grille d'audit de 40 affirmations tirées au hasard est dans `data/audit/J2_audit.md` (hors Git car elle contient des extraits d'articles).
+
+## Limites connues
+
+- 12 articles signalés ouverts n'ont pas pu être téléchargés (pages HTML d'éditeur, accès 403). Ils sont analysés sur le résumé et signalés comme tels.
+- Le repérage des sections est heuristique : dans certaines revues, une longue partie reste classée « introduction ».
+- Le quota gratuit de Groq (8 000 tokens par minute) impose environ une fiche par minute ; les attentes sont gérées automatiquement.
+- Le LLM est distant : le nom du modèle et la version du prompt sont enregistrés dans chaque fiche (NF07), mais le fournisseur peut mettre à jour le modèle.
