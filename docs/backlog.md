@@ -1,0 +1,48 @@
+# Backlog SciForecast AI
+
+Priorités : **P0** indispensable, **P1** important, **P2** optionnel.
+Statuts : À faire, En cours, Fait (code + tests), Validé (démontré au jalon).
+
+## Exigences fonctionnelles
+
+| ID | Exigence | Prio | Jalon | Statut | Remarque |
+|---|---|---|---|---|---|
+| F01 | Filtres stricts (années, critères), requête et date de collecte conservées | P0 | J1 | Fait | Contrôle côté client en plus du filtre OpenAlex |
+| F02 | Dédoublonnage DOI / identifiant / titre-auteur-année ; prépublication ≠ version publiée | P0 | J1 | Fait | Testé sur données simulées ; aucun doublon dans le corpus réel de 100 |
+| F03 | Statut d'accès : texte intégral, résumé seul, métadonnées seules, échec | P0 | J1 | Fait | `retrieval_failed` sera utilisé au téléchargement (J2) |
+| F04 | Liens d'origine, licence, provenance, rétractation | P0 | J1 | Fait | |
+| F05 | Pagination, quotas, erreurs, retries, cache, résultats partiels | P0 | J1 | Fait | Budget par session ajouté (NF05) |
+| F06 | Extraction PDF (PyMuPDF / Docling), GROBID en extension | P0 | J2 | À faire | |
+| F07 | Index des fragments, recherche hybride | P0 | J2 | À faire | Qdrant |
+| F08 | Fiche structurée par LLM, « non disponible » si absent | P0 | J2 | À faire | |
+| F09 | Citations des passages ; résultat / opinion / prédiction séparés | P0 | J2 | À faire | |
+| F10 | Thèmes avec sources, divergences, comparabilité | P0 | J3 | À faire | |
+| F11 | Liens entre concepts typés et sourcés | P1 | J3 | À faire | |
+| F12 | Majorité d'articles ≠ consensus | P0 | J3 | À faire | |
+| F13 | Indicateurs temporels normalisés, années incomplètes signalées | P0 | J4 | À faire | |
+| F14 | Modèles comparés à une baseline, pas d'extrapolation sans historique | P0 | J4 | À faire | |
+| F15 | Scénarios datés, traçables, falsifiables | P0 | J4 | À faire | |
+| F16 | Vérification des références, du soutien textuel, des rétractations | P0 | J5 | À faire | |
+| F17 | Backtesting avec coupures 2020, 2021, 2022 | P0 | J5 | À faire | |
+
+## Exigences non fonctionnelles
+
+| ID | Exigence | Prio | Statut | Remarque |
+|---|---|---|---|---|
+| NF01 | Sécurité : clés hors dépôt, validation des entrées | P0 | En cours | `.env` ignoré par Git ; clé API masquée dans les journaux ; variable de base préfixée `SCIFORECAST_` |
+| NF02 | Respect des droits et licences | P0 | En cours | Aucun contournement ; seules les versions ouvertes signalées seront téléchargées |
+| NF03 | Robustesse : timeouts, retries bornés, cache, états partiels | P0 | En cours | Fait pour la collecte |
+| NF04 | Provenance obligatoire, pas de citation inventée | P0 | À faire | J2 |
+| NF05 | Performance et budget par session | P1 | En cours | Plafond `MAX_COST_USD_PER_SESSION` (0,05 $ par défaut) |
+| NF06 | Maintenabilité : modules, configuration centralisée, tests, docs | P1 | En cours | |
+| NF07 | Reproductibilité : versions, paramètres, horodatage | P0 | En cours | Session, filtre exact et date enregistrés |
+| NF08 | Sécurité IA : textes externes non fiables | P0 | À faire | J2 |
+| NF09 | UX : filtres clairs, erreurs explicites, export lisible | P1 | À faire | J6 |
+
+## Décisions
+
+| Date | Décision |
+|---|---|
+| 2026-12-07 | Sujet pilote : IA explicable (XAI), 2017–2025, articles / prépublications / revues en anglais |
+| 2026-12-07 | Coupures de backtesting : 31/12/2020, 31/12/2021, 31/12/2022 |
+| 2026-12-07 | Budget API par session : 0,05 $ par défaut (à confirmer) |

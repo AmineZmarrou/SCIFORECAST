@@ -37,7 +37,8 @@ def _check_filters(p: Paper, f: SearchFilters) -> str | None:
     return None
 
 
-def collect(filters: SearchFilters, client: OpenAlexClient) -> CollectionResult:
+def collect(filters: SearchFilters, client: OpenAlexClient, max_cost_usd: float | None = None) -> CollectionResult:
+    """Collecte paginée. `max_cost_usd` plafonne le coût API de la session (NF05)."""
     filter_str = build_filter(filters)
     session = ResearchSession(
         id=now_utc().strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:6],
@@ -71,6 +72,14 @@ def collect(filters: SearchFilters, client: OpenAlexClient) -> CollectionResult:
                     continue
                 candidates.append(paper)
             if len(deduplicate(candidates)[0]) >= filters.max_results:
+                break
+            more_pages = bool(page.results and page.next_cursor)
+            if more_pages and max_cost_usd is not None and session.cost_usd >= max_cost_usd:
+                session.errors.append(
+                    f"budget atteint : {session.cost_usd:.4f} $ >= {max_cost_usd:.4f} $ ; collecte arrêtée"
+                )
+                session.partial = True
+                log.warning("Budget de session atteint, collecte arrêtée")
                 break
     except OpenAlexError as exc:
         session.errors.append(str(exc))

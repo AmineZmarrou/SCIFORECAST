@@ -154,8 +154,11 @@ Raisons du choix : historique suffisant depuis 2017 pour les tests historiques (
 - **F05 Robustesse :** pagination, gestion des quotas, retries bornés, timeouts, cache, signalement des résultats partiels.
 
 ### 8.4 Stockage
-- PostgreSQL (via Docker) avec les tables `ResearchSession`, `Paper` et `Job`.
-- Export du corpus de test en JSON ou CSV.
+- PostgreSQL 16 via `docker-compose.yml`, accessible uniquement sur `127.0.0.1`.
+- Tables : `research_sessions` (paramètres, filtre exact, statut, coût, doublons, exclusions), `papers` (métadonnées partagées entre sessions), `session_papers` (rang et statut d'accès observés lors de chaque collecte), `jobs`.
+- Export du corpus de test en JSON et CSV.
+- La connexion se configure avec `SCIFORECAST_DATABASE_URL`. Le nom est préfixé pour ne jamais utiliser par erreur un `DATABASE_URL` global d'un autre projet.
+- Budget API par session : `MAX_COST_USD_PER_SESSION` (0,05 $ par défaut). Au-delà, la collecte s'arrête et la session est marquée `partial`.
 
 ### 8.5 Tests et validation (critère T01)
 - 100 % des dates dans la plage demandée.
@@ -173,10 +176,14 @@ cd backend
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
-copy ..\.env.example ..\.env     # puis renseigner OPENALEX_API_KEY et OPENALEX_MAILTO
-pytest                           # tests du jalon J1 (sans accès réseau)
-python -m sciforecast.cli collect --max-results 100
+copy ..\.env.example ..\.env     # puis renseigner OPENALEX_API_KEY, OPENALEX_MAILTO et le mot de passe PostgreSQL
+pytest                           # tests du jalon J1 (sans accès réseau ni base réelle)
+docker compose -f ..\docker-compose.yml --env-file ..\.env up -d
+python -m sciforecast.cli init-db
+python -m sciforecast.cli collect --max-results 100   # --no-db pour l'export fichiers seul
 ```
+
+Le suivi des exigences est dans [docs/backlog.md](docs/backlog.md).
 
 Le corpus est exporté dans `data/corpus/<id_session>/` :
 - `session.json` : requête, filtres, URL interrogée, date de collecte, statistiques, coût, erreurs, indicateur de résultat partiel ;
