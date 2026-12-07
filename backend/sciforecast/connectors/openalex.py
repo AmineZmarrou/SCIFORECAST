@@ -24,7 +24,7 @@ from ..models import AccessFilter, AccessStatus, Paper, SearchFilters
 
 log = logging.getLogger(__name__)
 
-MAX_PER_PAGE = 200
+MAX_PER_PAGE = 100  # maximum autorisé par OpenAlex
 RETRY_STATUS = {429, 500, 502, 503, 504}
 
 

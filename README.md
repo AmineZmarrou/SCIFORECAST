@@ -139,7 +139,7 @@ J1 à J3 doivent être terminés avant la prospective. GraphRAG, multimodal et m
 
 Raisons du choix : historique suffisant depuis 2017 pour les tests historiques (F14, F17, T05), débats connus dans la littérature (SHAP contre LIME, fidélité des explications) pour tester la détection de contradictions (F10–F12), forte part d'accès ouvert. Le RAG et les agents LLM ont été écartés pour le pilote car ils n'ont presque aucune publication avant 2023.
 
-**Quota OpenAlex :** sans clé API, les requêtes partagent un budget gratuit de 0,10 $/jour par adresse IP. Une clé gratuite (1 $/jour) s'obtient sur https://openalex.org/settings/api et se place dans `OPENALEX_API_KEY` du fichier `.env`. Une requête de liste coûte environ 0,001 $.
+**Quota OpenAlex :** sans clé API, les requêtes partagent un budget gratuit de 0,10 $/jour par adresse IP. Une clé gratuite (1 $/jour) s'obtient sur https://openalex.org/settings/api-key et se place dans `OPENALEX_API_KEY` du fichier `.env`. Une requête de liste coûte environ 0,001 $.
 
 ### 8.2 Mise en place du projet
 - Créer le dépôt Git et le backlog (F01–F17, NF01–NF09) avec priorités P0/P1/P2.

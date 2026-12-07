@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     openalex_max_retries: int = Field(4, ge=0, le=10)
     openalex_cache_ttl_hours: float = Field(24.0, ge=0)
 
-    # Budget API maximal par session de collecte (NF05). 0,05 $ = environ 50 pages de 200 articles.
+    # Budget API maximal par session de collecte (NF05). 0,05 $ = environ 50 pages de 100 articles.
     max_cost_usd_per_session: float = Field(0.05, ge=0)
 
     # Nom préfixé pour ne pas hériter d'un DATABASE_URL global appartenant à un autre projet.
