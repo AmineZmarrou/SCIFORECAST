@@ -26,6 +26,9 @@ log = logging.getLogger(__name__)
 
 MAX_PER_PAGE = 100  # maximum autorisé par OpenAlex
 RETRY_STATUS = {429, 500, 502, 503, 504}
+# OpenAlex masque par défaut les travaux rétractés ou retirés ("pulled"). On les demande
+# explicitement pour pouvoir les tracer (F04) ; la collecte les exclut ensuite de l'analyse.
+EXTRA_PARAMS = {"include_pulled": "true"}
 
 
 class OpenAlexError(RuntimeError):
@@ -109,6 +112,11 @@ def parse_work(work: dict[str, Any], rank: int, retrieved_at: datetime) -> Paper
         version=loc.get("version"),
         landing_page_url=primary.get("landing_page_url") or loc.get("landing_page_url"),
         is_retracted=bool(work.get("is_retracted")),
+        is_pulled=bool(work.get("is_pulled")),
+        pull_notices=[
+            f"{n.get('link_type')}:{str(n.get('id', '')).rsplit('/', 1)[-1]}"
+            for n in work.get("pull_notice_works") or []
+        ],
         is_preprint=is_preprint,
         source_ids=ids,
         rank=rank,
@@ -216,7 +224,7 @@ class OpenAlexClient:
         raise OpenAlexError(f"échec après {self.max_retries + 1} tentatives : {last_error}")
 
     def fetch_page(self, filter_str: str, cursor: str, per_page: int) -> Page:
-        params = {"filter": filter_str, "cursor": cursor, "per_page": per_page}
+        params = {"filter": filter_str, "cursor": cursor, "per_page": per_page, **EXTRA_PARAMS}
         data = self._cache_get(params)
         from_cache = data is not None
         if data is None:

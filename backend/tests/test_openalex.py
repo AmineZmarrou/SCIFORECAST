@@ -184,6 +184,34 @@ def test_cache_avoids_second_request(tmp_path):
     assert not first.from_cache and second.from_cache and second.cost_usd == 0
 
 
+# --- travaux rétractés ou retirés (F04) ---------------------------------------
+
+def test_include_pulled_is_requested():
+    seen = {}
+
+    def handler(req):
+        seen.update(req.url.params)
+        return httpx.Response(200, json=page([]))
+
+    with client_for(handler) as c:
+        result = collect(FILTERS, c)
+    assert seen["include_pulled"] == "true"
+    assert result.session.request_params == {"include_pulled": "true"}
+
+
+def test_pulled_work_excluded_but_traced():
+    pulled = make_work(1, is_retracted=True, is_pulled=True, pull_notice_works=[
+        {"id": "https://openalex.org/W999", "link_type": "retraction"}])
+    replaced = make_work(2, is_retracted=True, is_pulled=False)  # retract-and-replace : la version corrigée reste
+    with client_for(lambda req: httpx.Response(200, json=page([pulled, replaced, make_work(3)]))) as c:
+        result = collect(FILTERS, c)
+    assert [p.openalex_id for p in result.papers] == ["W2", "W3"]
+    assert result.papers[0].is_retracted is True
+    assert len(result.exclusions) == 1
+    assert result.exclusions[0].openalex_id == "W1"
+    assert "retraction:W999" in result.exclusions[0].reason
+
+
 # --- contrôle strict des filtres et critère T01 -------------------------------
 
 def test_out_of_range_years_excluded_client_side():

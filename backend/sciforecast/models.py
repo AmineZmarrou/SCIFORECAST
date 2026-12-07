@@ -96,6 +96,8 @@ class Paper(BaseModel):
     version: str | None = None
     landing_page_url: str | None = None
     is_retracted: bool = False
+    is_pulled: bool = False  # rétracté, retiré ou supprimé selon OpenAlex
+    pull_notices: list[str] = Field(default_factory=list)  # "retraction:W123", etc.
     is_preprint: bool = False
 
     source: Literal["openalex"] = "openalex"
@@ -134,6 +136,7 @@ class ResearchSession(BaseModel):
     filters: SearchFilters
     source: Literal["openalex"] = "openalex"
     request_filter: str  # filtre exact envoyé à OpenAlex (sans clé API)
+    request_params: dict[str, str] = Field(default_factory=dict)  # autres paramètres de requête
     started_at: datetime
     finished_at: datetime | None = None
     status: Literal["running", "completed", "partial", "failed"] = "running"

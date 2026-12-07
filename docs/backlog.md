@@ -8,9 +8,9 @@ Statuts : À faire, En cours, Fait (code + tests), Validé (démontré au jalon)
 | ID | Exigence | Prio | Jalon | Statut | Remarque |
 |---|---|---|---|---|---|
 | F01 | Filtres stricts (années, critères), requête et date de collecte conservées | P0 | J1 | Fait | Contrôle côté client en plus du filtre OpenAlex |
-| F02 | Dédoublonnage DOI / identifiant / titre-auteur-année ; prépublication ≠ version publiée | P0 | J1 | Fait | Testé sur données simulées ; aucun doublon dans le corpus réel de 100 |
+| F02 | Dédoublonnage DOI / identifiant / titre-auteur-année ; prépublication ≠ version publiée | P0 | J1 | Fait | 1 vrai doublon détecté sur 400 enregistrements réels (même article, deux DOI) |
 | F03 | Statut d'accès : texte intégral, résumé seul, métadonnées seules, échec | P0 | J1 | Fait | `retrieval_failed` sera utilisé au téléchargement (J2) |
-| F04 | Liens d'origine, licence, provenance, rétractation | P0 | J1 | Fait | |
+| F04 | Liens d'origine, licence, provenance, rétractation | P0 | J1 | Fait | Travaux retirés demandés (include_pulled) puis exclus avec leurs notices |
 | F05 | Pagination, quotas, erreurs, retries, cache, résultats partiels | P0 | J1 | Fait | Budget par session ajouté (NF05) |
 | F06 | Extraction PDF (PyMuPDF / Docling), GROBID en extension | P0 | J2 | À faire | |
 | F07 | Index des fragments, recherche hybride | P0 | J2 | À faire | Qdrant |
@@ -46,3 +46,4 @@ Statuts : À faire, En cours, Fait (code + tests), Validé (démontré au jalon)
 | 2026-12-07 | Sujet pilote : IA explicable (XAI), 2017–2025, articles / prépublications / revues en anglais |
 | 2026-12-07 | Coupures de backtesting : 31/12/2020, 31/12/2021, 31/12/2022 |
 | 2026-12-07 | Budget API par session : 0,05 $ par défaut (à confirmer) |
+| 2026-12-07 | Corpus pilote : session 20261207T192859Z-f44a6e, 100 articles (voir docs/J1_rapport.md) |

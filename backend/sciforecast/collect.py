@@ -6,7 +6,7 @@ from collections import Counter
 
 from pydantic import ValidationError
 
-from .connectors.openalex import MAX_PER_PAGE, OpenAlexClient, OpenAlexError, build_filter, now_utc, parse_work
+from .connectors.openalex import EXTRA_PARAMS, MAX_PER_PAGE, OpenAlexClient, OpenAlexError, build_filter, now_utc, parse_work
 from .dedup import deduplicate
 from .models import DuplicateRecord, ExclusionRecord, Paper, ResearchSession, SearchFilters
 
@@ -34,6 +34,9 @@ def _check_filters(p: Paper, f: SearchFilters) -> str | None:
         return f"{p.cited_by_count} citations < seuil {f.min_citations}"
     if not p.title:
         return "titre absent"
+    if p.is_pulled:
+        notices = ", ".join(p.pull_notices) or "aucune notice connue"
+        return f"travail rétracté ou retiré (is_pulled) ; notices : {notices} ; doi={p.doi}"
     return None
 
 
@@ -44,6 +47,7 @@ def collect(filters: SearchFilters, client: OpenAlexClient, max_cost_usd: float 
         id=now_utc().strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:6],
         filters=filters,
         request_filter=filter_str,
+        request_params=dict(EXTRA_PARAMS),
         started_at=now_utc(),
     )
     stats = session.stats

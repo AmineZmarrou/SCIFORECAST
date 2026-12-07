@@ -9,7 +9,7 @@ from .collect import CollectionResult
 CSV_FIELDS = [
     "rank", "openalex_id", "doi", "title", "publication_year", "publication_date", "type",
     "language", "venue", "first_author", "cited_by_count", "access_status", "oa_status",
-    "license", "version", "is_preprint", "is_retracted", "related_versions", "landing_page_url",
+    "license", "version", "is_preprint", "is_retracted", "is_pulled", "related_versions", "landing_page_url",
     "oa_url", "pdf_url", "has_abstract", "retrieved_at",
 ]
 

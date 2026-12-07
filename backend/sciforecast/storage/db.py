@@ -37,6 +37,7 @@ class ResearchSessionRow(Base):
     cutoff: Mapped[date | None] = mapped_column(Date, nullable=True)  # date de coupure (backtesting, J5)
     source: Mapped[str] = mapped_column(String(32))
     request_filter: Mapped[str] = mapped_column(Text)
+    request_params: Mapped[dict] = mapped_column(JSON, default=dict)
     status: Mapped[str] = mapped_column(String(16), index=True)
     partial: Mapped[bool] = mapped_column(Boolean, default=False)
     cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
@@ -71,6 +72,7 @@ class PaperRow(Base):
     version: Mapped[str | None] = mapped_column(String(32), nullable=True)
     landing_page_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_retracted: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_pulled: Mapped[bool] = mapped_column(Boolean, default=False)
     is_preprint: Mapped[bool] = mapped_column(Boolean, default=False)
     source: Mapped[str] = mapped_column(String(32))
     source_ids: Mapped[dict] = mapped_column(JSON, default=dict)
@@ -122,6 +124,7 @@ def save_collection(engine: Engine, result: CollectionResult) -> str:
             filters=s.filters.model_dump(mode="json"),
             source=s.source,
             request_filter=s.request_filter,
+            request_params=dict(s.request_params),
             status=s.status,
             partial=s.partial,
             cost_usd=s.cost_usd,
@@ -139,7 +142,7 @@ def save_collection(engine: Engine, result: CollectionResult) -> str:
                 type=p.type, language=p.language, venue=p.venue, authors=list(p.authors),
                 cited_by_count=p.cited_by_count, abstract=p.abstract, oa_status=p.oa_status,
                 oa_url=p.oa_url, pdf_url=p.pdf_url, license=p.license, version=p.version,
-                landing_page_url=p.landing_page_url, is_retracted=p.is_retracted,
+                landing_page_url=p.landing_page_url, is_retracted=p.is_retracted, is_pulled=p.is_pulled,
                 is_preprint=p.is_preprint, source=p.source, source_ids=dict(p.source_ids),
                 updated_at=_now(),
             ))
