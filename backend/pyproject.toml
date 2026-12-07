@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sciforecast"
+version = "0.1.0"
+description = "SciForecast AI - collecte scientifique, synthèse et prospective fondée sur les preuves"
+requires-python = ">=3.11"
+dependencies = [
+    "httpx>=0.27",
+    "pydantic>=2.6",
+    "pydantic-settings>=2.2",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+include = ["sciforecast*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

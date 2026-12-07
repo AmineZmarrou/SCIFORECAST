@@ -1,0 +1,209 @@
+# SciForecast AI
+
+Plateforme intelligente de recherche scientifique, de fusion des connaissances et de prospective fondée sur les preuves.
+
+> Source : `SciForecast_AI_Cahier_des_charges_v1.pdf` (version 1.0, statut : référence initiale à valider).
+> Projet d'ingénierie Data & IA, prototype évolutif développé en 12 semaines. Domaine pilote : l'intelligence artificielle.
+
+---
+
+## 1. Le problème
+
+La littérature scientifique est volumineuse, dispersée entre plusieurs bases et souvent inaccessible en texte intégral. Pour se faire une vision d'ensemble d'un domaine, il faut rechercher, lire, comparer et interpréter des dizaines d'articles à la main.
+
+**Question centrale :** comment transformer des publications hétérogènes en connaissances structurées, traçables et exploitables, pour formuler des hypothèses sur l'évolution future d'un domaine ?
+
+## 2. Ce que fait SciForecast AI
+
+L'utilisateur saisit un sujet (ex. « agents IA en entreprise ») avec des filtres. Le système :
+
+1. **Recherche** les publications dans plusieurs bases (OpenAlex, Semantic Scholar, Crossref, arXiv...), filtre par période et statut d'accès, et supprime les doublons.
+2. **Analyse** chaque article et produit une fiche normalisée : objectif, méthode, résultats, limites, perspectives, avec les passages sources cités.
+3. **Fusionne** les connaissances : il regroupe les affirmations par thème et détecte les convergences, contradictions et lacunes. Le résultat est une synthèse transversale, pas une concaténation de résumés.
+4. **Analyse les tendances** : nombre de publications par période, thèmes émergents, réseaux de citations.
+5. **Prévoit** : prévisions statistiques chiffrées avec intervalle d'incertitude, et scénarios (optimiste, central, pessimiste) avec hypothèses et indicateurs observables.
+6. **Vérifie** : existence des références, soutien réel de chaque affirmation par le texte, rétractations, contre-preuves. Le système est aussi testé sur le passé (backtesting).
+7. **Restitue** un rapport exportable, explicable et vérifiable, avec la bibliographie originale.
+
+**Public cible :** étudiants, chercheurs, ingénieurs, analystes de veille technologique, équipes d'innovation.
+
+**Positionnement :** des outils comme Elicit, Consensus, SciSpace, ResearchRabbit ou Connected Papers couvrent une partie du besoin. SciForecast AI vise l'intégration complète : recherche, synthèse, analyse temporelle, prospective et validation historique.
+
+## 3. Principes non négociables
+
+- **Traçabilité :** chaque affirmation est reliée à un passage source (article, page ou section, identifiant de fragment). Aucune citation inventée.
+- **Accès légal :** pas de contournement de paywall. Un résumé public n'est jamais traité comme un texte intégral. Sans contenu accessible, seules les métadonnées sont conservées.
+- **Honnêteté prospective :** pas de probabilité non calibrée. Pas d'extrapolation si l'historique est insuffisant. Si un modèle ne bat pas la baseline, le résultat négatif est conservé.
+- **Prudence sur le consensus :** une majorité d'articles ne vaut pas preuve de consensus scientifique.
+- **Sécurité IA :** les textes externes sont des données non fiables. Les instructions qu'ils contiennent ne déclenchent jamais d'outils.
+
+## 4. Versions
+
+| Fonction | V1 MVP | V2 avancée | V3 cible |
+|---|---|---|---|
+| Recherche, filtres, dédoublonnage | Oui | Oui | Oui |
+| Résumés cités, RAG, synthèse | Oui | Oui | Oui |
+| Tendances, prévision statistique | Non | Oui | Oui |
+| Scénarios simples et backtesting | Non | Oui | Oui |
+| Orchestration agentique (LangGraph) | Non | Oui | Oui |
+| Graphe de connaissances / GraphRAG | Non | Option | Oui |
+| Figures, tableaux, RAG multimodal | Non | Option | Oui |
+| Scénarios avancés, exploration interactive | Non | Non | Oui |
+
+**Périmètre des 12 semaines :** V1 complète et noyau V2 sur un domaine pilote, avec 20 à 100 articles par session.
+
+**Hors périmètre :** entraîner un LLM de zéro, contourner les paywalls, prédire avec certitude des découvertes ou des décisions médicales, couvrir toutes les disciplines.
+
+## 5. Architecture
+
+```
+Utilisateur → Interface web → API FastAPI → Collecte → Extraction / Indexation
+           → Analyse (fiches) → Fusion → Tendances / Prévision → Vérification → Rapport
+```
+
+| Couche | Responsabilité |
+|---|---|
+| Interface web | Paramètres, suivi du traitement, résultats, export |
+| API FastAPI | Validation, authentification, sessions, endpoints |
+| Orchestration | Workflow déterministe en V1, LangGraph en V2 |
+| Collecte / traitement | Connecteurs, contrôle d'accès, extraction, indexation |
+| Intelligence | RAG, résumés, fusion, tendances, scénarios, vérification |
+| Persistance | PostgreSQL, Qdrant (vecteurs), Neo4j en V3 |
+| Restitution | Rapport, graphiques, références, journal d'exécution |
+
+En V2/V3, le travail est réparti entre agents spécialisés (Superviseur, Research, Access, Extraction, Analysis, Fusion, Trend, Forecasting, Critic, Report). Les tâches déterministes (filtrage, dédoublonnage, calculs, contrôle d'accès) restent des fonctions Python classiques, pas des appels LLM.
+
+## 6. Stack technique
+
+| Domaine | Choix proposé |
+|---|---|
+| Langage / API | Python, FastAPI, Pydantic |
+| Frontend | Next.js, React, Tailwind CSS (Streamlit possible pour le prototype) |
+| LLM / RAG | API LLM configurable ou Ollama, LangChain, LangGraph (V2) |
+| Documents / NLP | PyMuPDF, Docling, spaCy, Sentence Transformers / BGE |
+| Stockage | PostgreSQL, Qdrant, Neo4j (V3) |
+| Analyse / ML | Pandas, NumPy, scikit-learn, BERTopic, statsmodels, Prophet |
+| Graphiques | Plotly ou Recharts, NetworkX |
+| Jobs / monitoring | Celery, Redis si nécessaire, Langfuse en option |
+| Qualité / livraison | Pytest, Docker Compose, GitHub Actions |
+
+**Matériel de départ :** Dell G15 avec GTX 1650 Ti (4 Go VRAM). Suffisant pour l'API, les bases, les embeddings légers et les modèles statistiques. Les grands LLM passeront par des API cloud.
+
+### Modèle de données minimal
+
+`ResearchSession`, `Paper`, `Document`, `Chunk`, `Claim`, `Evidence`, `Theme`, `Forecast`, `Job`.
+
+### API indicative
+
+```
+POST /research-sessions
+GET  /research-sessions/{id}
+GET  /sessions/{id}/papers
+GET  /papers/{id}/analysis
+GET  /sessions/{id}/synthesis
+GET  /sessions/{id}/forecasts
+GET  /sessions/{id}/report
+```
+
+## 7. Plan de réalisation (12 semaines)
+
+| Semaines | Jalon | Travaux | Livrable |
+|---|---|---|---|
+| S1–S2 | **J1** | Cadrage, environnement, OpenAlex, filtres, accès, dédoublonnage, stockage | Corpus pilote reproductible, tests de filtres |
+| S3–S4 | J2 | PDF/abstract, chunking, embeddings, Qdrant, RAG, fiches | 20 fiches citées, recherche sur corpus |
+| S5–S6 | J3 | Affirmations, clustering, NLI, synthèse, contre-preuves | Synthèse multi-articles auditable, **V1 validée** |
+| S7–S8 | J4 | Indicateurs temporels, baseline, modèles simples, scénarios | Tableau de tendances, rapport prospectif |
+| S9–S10 | J5 | LangGraph, contrôle des preuves, backtesting, évaluation | Workflow V2, rapport de validation |
+| S11–S12 | J6 | Interface, intégration, export PDF, Docker, tests, docs | Prototype démontrable, guide de lancement |
+
+J1 à J3 doivent être terminés avant la prospective. GraphRAG, multimodal et modèles avancés viennent après validation du noyau V2.
+
+## 8. Première étape : Jalon J1 (semaines 1 et 2)
+
+**Objectif :** obtenir un corpus pilote d'articles, collecté de façon fiable et reproductible, avec des tests qui le prouvent. Rien d'autre (pas de LLM, pas de RAG) tant que ce socle n'est pas validé.
+
+### 8.1 Cadrage
+- Valider le cahier des charges.
+- Choisir le sujet pilote précis et la période (**fait**, voir ci-dessous).
+- Fixer le budget maximal (API, LLM, stockage) et vérifier les quotas et conditions d'utilisation d'OpenAlex.
+
+**Sujet pilote retenu : IA explicable (XAI)**
+
+| Paramètre | Valeur |
+|---|---|
+| Requête OpenAlex (titre + résumé) | `"explainable artificial intelligence" OR "explainable AI"` |
+| Période | 2017–2025 (2025 = dernière année complète ; l'année en cours est exclue car incomplète) |
+| Types | article, preprint, review |
+| Langue | anglais |
+| Coupures de backtesting (F17) | 31/12/2020, 31/12/2021, 31/12/2022, avec prévision sur les 2 années suivantes |
+
+Raisons du choix : historique suffisant depuis 2017 pour les tests historiques (F14, F17, T05), débats connus dans la littérature (SHAP contre LIME, fidélité des explications) pour tester la détection de contradictions (F10–F12), forte part d'accès ouvert. Le RAG et les agents LLM ont été écartés pour le pilote car ils n'ont presque aucune publication avant 2023.
+
+**Quota OpenAlex :** sans clé API, les requêtes partagent un budget gratuit de 0,10 $/jour par adresse IP. Une clé gratuite (1 $/jour) s'obtient sur https://openalex.org/settings/api et se place dans `OPENALEX_API_KEY` du fichier `.env`. Une requête de liste coûte environ 0,001 $.
+
+### 8.2 Mise en place du projet
+- Créer le dépôt Git et le backlog (F01–F17, NF01–NF09) avec priorités P0/P1/P2.
+- Définir la structure : `backend/`, `frontend/`, `tests/`, `docs/`.
+- Créer un environnement Python dédié et un fichier `.env` (hors dépôt) pour les clés et la configuration.
+
+### 8.3 Connecteur OpenAlex (exigences F01 à F05)
+- **F01 Filtres :** sujet, années début/fin, type, langue. Enregistrer la requête et la date de collecte.
+- **F02 Dédoublonnage :** par DOI normalisé, puis identifiant source, puis titre + auteurs + année. Distinguer prépublication et version publiée.
+- **F03 Statut d'accès :** texte intégral autorisé, résumé seul, métadonnées seules, échec.
+- **F04 Provenance :** lien d'origine, licence, source, statut de rétractation.
+- **F05 Robustesse :** pagination, gestion des quotas, retries bornés, timeouts, cache, signalement des résultats partiels.
+
+### 8.4 Stockage
+- PostgreSQL (via Docker) avec les tables `ResearchSession`, `Paper` et `Job`.
+- Export du corpus de test en JSON ou CSV.
+
+### 8.5 Tests et validation (critère T01)
+- 100 % des dates dans la plage demandée.
+- Aucun doublon de DOI.
+- Un statut d'accès renseigné pour chaque article.
+- Gestion des erreurs API testée (timeout, quota, réponse vide).
+
+### 8.6 Livrable J1
+Démonstration du corpus pilote et des tests réussis, puis décision de passer au jalon J2 (extraction et RAG).
+
+### 8.7 Lancer la collecte (état actuel du code)
+
+```powershell
+cd backend
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+copy ..\.env.example ..\.env     # puis renseigner OPENALEX_API_KEY et OPENALEX_MAILTO
+pytest                           # tests du jalon J1 (sans accès réseau)
+python -m sciforecast.cli collect --max-results 100
+```
+
+Le corpus est exporté dans `data/corpus/<id_session>/` :
+- `session.json` : requête, filtres, URL interrogée, date de collecte, statistiques, coût, erreurs, indicateur de résultat partiel ;
+- `papers.json` et `papers.csv` : articles retenus avec DOI, statut d'accès, licence, provenance et statut de rétractation ;
+- `duplicates.json` et `exclusions.json` : doublons supprimés et articles exclus, avec la raison.
+
+Le statut `full_text` signifie qu'OpenAlex signale une version ouverte légitime. Le téléchargement réel aura lieu au jalon J2 ; en cas d'échec, le statut passera à `retrieval_failed`.
+
+## 9. Critères de réussite globaux
+
+| Test | Critère |
+|---|---|
+| T01 (F01–F05) | Dates conformes, aucun doublon DOI, statut d'accès pour chaque article |
+| T02 (F06–F09) | 20 fiches auditées, au moins 90 % des affirmations soutenues, aucune référence inventée |
+| T03 (F10–F12) | Synthèse d'au moins 20 articles, chaque thème sourcé, contradictions connues signalées |
+| T04 (F13–F15) | Comptages reproductibles, au moins 3 scénarios avec hypothèses, preuves et indicateurs |
+| T05 (F16–F17) | Au moins 3 fenêtres historiques, comparaison à une baseline, erreurs documentées |
+| T06 (NF01–NF09) | Erreurs API, reprise, sécurité des clés, export, lancement reproductible via Docker |
+
+## 10. Références techniques
+
+- OpenAlex : https://docs.openalex.org/
+- Semantic Scholar : https://www.semanticscholar.org/product/api
+- Crossref : https://www.crossref.org/documentation/retrieve-metadata/rest-api/
+- Unpaywall : https://unpaywall.org/products/api
+- arXiv : https://info.arxiv.org/help/api/
+- Europe PMC : https://europepmc.org/RestfulWebService
+- LangGraph : https://docs.langchain.com/
+- Qdrant : https://qdrant.tech/documentation/
+- FastAPI : https://fastapi.tiangolo.com/
