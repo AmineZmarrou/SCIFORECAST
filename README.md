@@ -87,7 +87,9 @@ En V2/V3, le travail est réparti entre agents spécialisés (Superviseur, Resea
 | Jobs / monitoring | Celery, Redis si nécessaire, Langfuse en option |
 | Qualité / livraison | Pytest, Docker Compose, GitHub Actions |
 
-**Matériel de départ :** Dell G15 avec GTX 1650 Ti (4 Go VRAM). Suffisant pour l'API, les bases, les embeddings légers et les modèles statistiques. Les grands LLM passeront par des API cloud.
+**Matériel de départ :** le cahier des charges prévoit un Dell G15 avec GTX 1650 Ti (4 Go VRAM). La machine de développement réelle a 7,4 Go de RAM et un GPU AMD intégré, sans GPU NVIDIA.
+
+**Choix validé : 0 $ de dépense, uniquement du gratuit et de l'open source.** Le LLM tourne en local avec Ollama (licence MIT) et le modèle qwen3:4b (Apache 2.0, 2,5 Go), sur CPU. Aucune API payante.
 
 ### Modèle de données minimal
 

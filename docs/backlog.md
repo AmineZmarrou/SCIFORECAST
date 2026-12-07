@@ -47,3 +47,6 @@ Statuts : À faire, En cours, Fait (code + tests), Validé (démontré au jalon)
 | 2026-12-07 | Coupures de backtesting : 31/12/2020, 31/12/2021, 31/12/2022 |
 | 2026-12-07 | Budget API par session : 0,05 $ par défaut (à confirmer) |
 | 2026-12-07 | Corpus pilote : session 20261207T192859Z-f44a6e, 100 articles (voir docs/J1_rapport.md) |
+| 2026-12-07 | Budget : 0 $ de dépense. Uniquement des outils gratuits et open source. OpenAlex : clé gratuite sans crédit prépayé ni carte ; le plafond de 0,05 $ par session reste un garde-fou à l'intérieur du quota gratuit de 1 $/jour |
+| 2026-12-07 | LLM : local via Ollama (MIT), modèle qwen3:4b (Apache 2.0). Repli : qwen3:1.7b (Apache 2.0) si la machine est trop lente. Aucune API payante |
+| 2026-12-07 | Machine réelle : 7,4 Go de RAM, GPU AMD Radeon intégré, pas de GPU NVIDIA (différent du Dell G15 du cahier des charges) : le LLM tournera sur CPU |
