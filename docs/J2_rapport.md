@@ -1,6 +1,6 @@
 # Rapport du jalon J2 : documents, index et fiches
 
-Date : 2026-12-07. Statut : **en attente de l'audit humain (T02)**.
+Date : 2026-12-07. Statut : **fiche-v1 refusée à l'audit T02 (45 % de OUI) ; fiche-v2 en attente d'audit**.
 
 ## Chaîne mise en place
 
@@ -55,3 +55,35 @@ T02 demande : 20 fiches auditées, au moins 90 % des affirmations échantillonn�
 - Le repérage des sections est heuristique : dans certaines revues, une longue partie reste classée « introduction ».
 - Le quota gratuit de Groq (8 000 tokens par minute) impose environ une fiche par minute ; les attentes sont gérées automatiquement.
 - Le LLM est distant : le nom du modèle et la version du prompt sont enregistrés dans chaque fiche (NF07), mais le fournisseur peut mettre à jour le modèle.
+
+## Audit T02 de fiche-v1 et version 2
+
+**Résultat de l'audit v1** (40 affirmations, graine 7) : 18 OUI (45 %), 20 PARTIEL, 2 NON ; 20 types sur 40 corrects. Seuil : 90 %. **T02 non atteint.**
+
+Causes relevées dans les remarques de l'audit, et corrections de fiche-v2 :
+
+| Défaut observé en v1 | Correction en v2 |
+|---|---|
+| Détails ajoutés hors citation (Caltech-101, Freddie Mac, soins intensifs) | Règle de rédaction : chaque détail doit figurer dans une citation ; 1 à 3 citations par affirmation |
+| Nuance perdue (« suggest » devient un fait, un objectif devient un résultat) | Règle explicite sur le degré de certitude, contrôlée par la relecture |
+| Citations recousues avec « ... » | Refusées par le code (30 affirmations rejetées) |
+| Types faux (objectif et méthode forcés en opinion, recommandations en prédiction) | Type « description » pour objectif, méthode et contexte ; types admis par champ |
+| Aucun contrôle de la reformulation | Relecture indépendante par un second modèle (Qwen 3.8 27B, autre famille), par lots de 5 ; seules les affirmations jugées « supported » sont conservées |
+
+Autre correction : 97 fragments de 23 articles contenaient des caractères de contrôle invisibles issus des PDF ; ils cassaient le JSON. Ils sont nettoyés et le texte réindexé.
+
+**Résultats fiche-v2** (20 fiches, toutes relues) :
+
+| | Affirmations |
+|---|---|
+| Proposées par le rédacteur | 232 |
+| Rejetées : citation avec « ... » | 30 |
+| Rejetées : citation introuvable ou fragment inconnu | 8 |
+| Rejetées par la relecture (partial / unsupported) | 72 |
+| **Conservées** | **122** |
+
+Types conservés : 68 result, 31 opinion, 22 description, 1 prediction.
+
+La relecture est faite par un modèle : elle peut se tromper dans les deux sens. Seul l'audit humain valide T02. Grille v2 : data/audit/J2_audit_fiche-v2.md (40 affirmations, graine 7). Les fiches v1 auditées sont conservées dans data/fiches/<session>/fiche-v1/.
+
+Coût : 0 $. Incident : Groq a renvoyé HTTP 403 (« Access denied ») pendant environ une heure, puis l'accès est revenu sans changement de notre côté.
