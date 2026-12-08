@@ -1,6 +1,6 @@
 # Rapport du jalon J2 : documents, index et fiches
 
-Date : 2026-12-07. Statut : **fiche-v1 refusée à l'audit T02 (45 % de OUI) ; fiche-v2 en attente d'audit**.
+Date : 2026-12-07. Statut : **fiche-v1 refusée à l'audit T02 (45 % de OUI) ; fiche-v2 refusée (75 %) ; fiche-v3 en attente d'audit**.
 
 ## Chaîne mise en place
 
@@ -87,3 +87,22 @@ Types conservés : 68 result, 31 opinion, 22 description, 1 prediction.
 La relecture est faite par un modèle : elle peut se tromper dans les deux sens. Seul l'audit humain valide T02. Grille v2 : data/audit/J2_audit_fiche-v2.md (40 affirmations, graine 7). Les fiches v1 auditées sont conservées dans data/fiches/<session>/fiche-v1/.
 
 Coût : 0 $. Incident : Groq a renvoyé HTTP 403 (« Access denied ») pendant environ une heure, puis l'accès est revenu sans changement de notre côté.
+
+## Audit T02 de fiche-v2 et version 3
+
+**Résultat de l'audit v2** (40 affirmations, graine 7) : 30 OUI (75 %), 10 NON. **T02 non atteint.** Les 10 NON avaient tous été jugés « supported » par le relecteur : il laissait passer les glissements fins.
+
+| Glissement relevé | Audit v2 | Correction v3 |
+|---|---|---|
+| Nuance supprimée (« usually », « mostly », « least likely ») | 17, 29, 32 | rejet par le code si la citation contient une nuance que l'affirmation n'a plus |
+| Information ajoutée (pluriel, « detection », « vehicles ») | 10, 26, 33 | mots absents des citations signalés au relecteur ; règle de rédaction |
+| Portée ou sujet déplacé (une section devient l'article, travail des auteurs présenté comme futur) | 4, 12, 16 | règles de rédaction et de relecture explicites |
+| Lien de cause ajouté entre deux citations | 35 | rejet par le code |
+
+**Évaluation des nouveaux filtres sur l'échantillon v2** (scripts/eval_critic.py) : 9 NON sur 10 attrapés ; 10 OUI sur 30 rejetés à tort ; 20 des 21 affirmations conservées étaient OUI (95 %). Le seul NON non attrapé est le n° 12 (section 8 présentée comme objectif de la revue).
+
+**Résultats fiche-v3** (20 fiches, toutes relues) : 231 affirmations proposées, **89 conservées** (39 %). Rejets : relecture 91, « ... » 30, nuance supprimée 15, lien de cause 3, citation introuvable 2, format 1.
+
+Compromis : les fiches sont plus sûres mais moins complètes. Méthode renseignée dans 5 fiches sur 20, données/contexte dans 3 ; 4 fiches gardent 2 affirmations ou moins.
+
+Grille v3 : data/audit/J2_audit_fiche-v3.md, **nouvelle graine (11)** pour ne pas mesurer sur les mêmes affirmations que celles qui ont servi à corriger le système.

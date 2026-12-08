@@ -140,7 +140,7 @@ def test_generate_fiche_keeps_supported_and_lists_rejected():
     assert len(fiche.content.results) == 1
     assert {u.field for u in fiche.unsupported} == {"results", "perspectives"}
     assert support_stats(fiche) == (2, 4)
-    assert fiche.model == "test-model" and fiche.prompt_version == "fiche-v2"
+    assert fiche.model == "test-model" and fiche.prompt_version == "fiche-v3"
     md = render_markdown(fiche)
     assert "non disponible" in md and "W1:c0002" in md and "2/4" in md
 

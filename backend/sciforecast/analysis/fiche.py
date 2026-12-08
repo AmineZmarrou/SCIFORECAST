@@ -24,8 +24,8 @@ from ..documents.models import Chunk
 from ..llm.client import LLMClient, LLMError, parse_json
 from ..models import Paper
 
-PROMPT_VERSION = "fiche-v2"
-CRITIC_VERSION = "critic-v1"
+PROMPT_VERSION = "fiche-v3"
+CRITIC_VERSION = "critic-v2"
 NOT_AVAILABLE = "non disponible"
 MAX_CONTEXT_CHUNKS = 10
 MAX_QUOTES = 3
@@ -144,6 +144,15 @@ Evidence rules (most important):
   reports..."), and name the authors only if their names appear in the quotes.
 - Describe what the paper itself does as what it does (e.g. "The review defines..."), not as a
   recommendation.
+- Keep every quantifier and hedge of the quote: "usually", "generally", "often", "mostly", "most",
+  "some", "least likely", "tend to", "can", "may". Never turn them into an absolute statement.
+- Keep the exact subject and scope: what one section does is not the aim of the whole paper; what the
+  authors do themselves is not future work; one model is not "models"; a "most" is not "all"; two
+  distinct topics listed by the quote stay distinct.
+- Do not add any word that brings new information (e.g. "detection", "vehicles", a model family),
+  even if it seems obvious. Prefer wording very close to the quote.
+- Never link two quotes by a cause ("so", "because", "therefore", "leading to") unless one quote
+  states that link explicitly.
 
 Fields and "kind":
 - objective, method, data_context: what the paper sets out to do, how, and on what data or scope.
@@ -173,6 +182,16 @@ Verdict:
 - "partial": the core is in the quotes but the statement adds a detail, widens the scope, or is more
   certain than the quotes.
 - "unsupported": the core of the statement is absent from or contradicted by the quotes.
+
+Check each claim against these frequent errors; any of them means "partial":
+1. a quantifier or hedge of the quote ("usually", "mostly", "most", "least likely", "may") is dropped;
+2. a word adds information absent from the quotes (a plural for one item, a model family, an extra
+   task such as "detection", a more specific example such as "vehicles" for "systems");
+3. the scope or subject shifts: one section presented as the whole paper's aim, the authors' own work
+   presented as future work, two topics of the quote merged into one list;
+4. a cause or explanation links two facts that the quotes state separately.
+Lines "TERMS NOT IN QUOTES" list statement words absent from the quotes: each must be a pure
+rewording, otherwise the verdict is "partial".
 
 Kind (check it): "description" = what the paper itself does (objective, method, data, scope);
 "result" = a finding, measurement or technical behaviour reported; "opinion" = a judgement,
@@ -264,6 +283,51 @@ def match_quote(quote: str, texts: list[str]) -> str | None:
     return None
 
 
+# --- contrôles déterministes de la reformulation (audit T02 de fiche-v2) ------
+
+_HEDGES = re.compile(
+    r"\b(usually|generally|typically|often|frequently|mostly|most|many|some|several|largely|likely|"
+    r"unlikely|may|might|could|can|tends?|suggests?|suggested|potentially|possibly|probably|appears?|"
+    r"seems?|partly|partially|aims?|aiming|attempts?|trying|tries)\b", re.IGNORECASE)
+_CAUSAL = re.compile(r"\b(so|because|therefore|thus|hence|since|consequently|leading to|leads to|"
+                     r"due to|as a result|which means)\b", re.IGNORECASE)
+_STOP = set("""a an the and or of to in on for with by from as at is are was were be been being it its this
+that these those their they them which who whom whose than then also such into over under about between
+not no nor both each other any all more less very can may has have had do does did will would should
+paper study studies authors author review survey article articles work works research researchers
+proposed propose proposes present presents presented discuss discusses discussed describe describes
+highlight highlights report reports reported provide provides provided include includes including
+use uses used using show shows shown well like various""".split())
+
+
+def _content_words(text: str) -> list[str]:
+    return [w for w in re.findall(r"[a-z][a-z\-]{2,}", _norm(text)) if w not in _STOP]
+
+
+def novel_terms(statement: str, quotes: list[str]) -> list[str]:
+    """Mots porteurs de sens de l'affirmation absents des citations (comparaison sur les 5 premières
+    lettres, pour tolérer pluriels et conjugaisons). Indice transmis au relecteur."""
+    quote_words = set(_content_words(" ".join(quotes)))
+    prefixes = {w[:5] for w in quote_words}
+    out = []
+    for w in _content_words(statement):
+        if w[:5] not in prefixes and w not in out:
+            out.append(w)
+    return out
+
+
+def rewording_issue(claim: Claim) -> str | None:
+    """Rejets sûrs, sans modèle : nuance supprimée, lien de cause ajouté."""
+    quotes = " ".join(claim.quotes)
+    hedges = sorted({h.lower() for h in _HEDGES.findall(quotes)})
+    if hedges and not _HEDGES.search(claim.statement):
+        return f"nuance supprimée : la citation dit « {', '.join(hedges)} »"
+    causal = _CAUSAL.findall(claim.statement)
+    if causal and not _CAUSAL.search(quotes):
+        return f"lien de cause ajouté : « {causal[0].lower()} » absent des citations"
+    return None
+
+
 def verify_claim(claim: Claim, chunks_by_id: dict[str, Chunk]) -> str | None:
     """Retourne la raison du rejet, ou None si chaque citation est retrouvée dans les fragments cités."""
     unknown = [cid for cid in claim.chunk_ids if cid not in chunks_by_id]
@@ -281,7 +345,7 @@ def verify_claim(claim: Claim, chunks_by_id: dict[str, Chunk]) -> str | None:
             return "citation introuvable dans les fragments cités"
         kinds.append(kind)
     claim.match = "normalized" if "normalized" in kinds else "exact"
-    return None
+    return rewording_issue(claim)
 
 
 def verify_content(raw: dict, chunks_by_id: dict[str, Chunk]) -> tuple[FicheContent, list[UnsupportedClaim]]:
@@ -321,7 +385,9 @@ def build_critic_prompt(items: list[tuple[str, Claim]]) -> str:
     parts = []
     for i, (field, c) in enumerate(items, start=1):
         quotes = "\n".join(f'    QUOTE {j}: "{q}"' for j, q in enumerate(c.quotes, start=1))
-        parts.append(f"[{i}] FIELD: {field}\n    KIND: {c.kind}\n    STATEMENT: {c.statement}\n{quotes}")
+        novel = novel_terms(c.statement, c.quotes)
+        hint = f"\n    TERMS NOT IN QUOTES: {', '.join(novel)}" if novel else ""
+        parts.append(f"[{i}] FIELD: {field}\n    KIND: {c.kind}\n    STATEMENT: {c.statement}\n{quotes}{hint}")
     return "Claims to check:\n\n" + "\n\n".join(parts)
 
 

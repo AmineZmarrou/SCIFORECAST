@@ -54,7 +54,7 @@ def llm(model, responses, calls=None):
 # --- vérification déterministe ------------------------------------------------
 
 def test_multiple_contiguous_quotes_all_checked():
-    ok = Claim(**cl("CaCE improves clustering on four datasets",
+    ok = Claim(**cl("Results on four datasets suggest improved clustering for CaCE",
                     ["results on four datasets suggest improved clustering", "performance of the CaCE method"]))
     assert verify_claim(ok, BY_ID) is None
     bad = Claim(**cl("some claim", ["results on four datasets suggest improved clustering", "CaCE beats every baseline"]))
@@ -180,7 +180,7 @@ def test_recritic_after_failure():
 
     writer = llm("openai/gpt-oss-120b", [{"results": [
         cl("Results suggest improved clustering", ["results on four datasets suggest improved clustering"]),
-        cl("CaCE always works", ["suggest improved clustering and performance"])]}])
+        cl("Results suggest improved clustering in every possible setting", ["suggest improved clustering and performance"])]}])
     fiche = generate_fiche(PAPER, CHUNKS, "full_text", writer, critic=llm("qwen/qwen3.8-27b", [503]))
     assert fiche.critic_status == "failed" and support_stats(fiche) == (2, 2)
     again = recritic(fiche, llm("qwen/qwen3.8-27b", [{"verdicts": [
