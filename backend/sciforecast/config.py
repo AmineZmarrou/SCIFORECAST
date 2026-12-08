@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://api.groq.com/openai/v1"
     llm_api_key: SecretStr | None = Field(None, validation_alias=AliasChoices("LLM_API_KEY", "GROQ_API_KEY"))
     llm_model: str = "openai/gpt-oss-120b"
+    # Relecteur indépendant (autre famille de modèles), même fournisseur et même clé. Vide = pas de relecture.
+    llm_critic_model: str | None = "qwen/qwen3.8-27b"
     llm_timeout_s: float = Field(120.0, gt=0)
     llm_max_retries: int = Field(5, ge=0, le=10)
 

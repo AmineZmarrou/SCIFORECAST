@@ -36,7 +36,12 @@ class Block:
     text: str
 
 
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
 def clean_text(text: str) -> str:
+    # Caractères de contrôle laissés par certaines polices PDF : invisibles, ils cassent le JSON des citations.
+    text = _CONTROL.sub(" ", text)
     text = text.replace("\u00ad", "")                 # traits d'union conditionnels
     text = re.sub(r"(\w)-\n(\w)", r"\1\2", text)       # mots coupés en fin de ligne
     text = re.sub(r"[ \t]+", " ", text)

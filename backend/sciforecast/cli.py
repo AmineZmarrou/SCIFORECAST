@@ -229,7 +229,9 @@ def _search(args: argparse.Namespace, settings: Settings) -> int:
 
 
 def _fiches(args: argparse.Namespace, settings: Settings) -> int:
-    from .analysis.fiche import Fiche, generate_fiche, render_markdown, reverify, support_stats
+    from .analysis.fiche import (
+        PROMPT_VERSION, Fiche, generate_fiche, recritic, render_markdown, reverify, support_stats,
+    )
     from .documents.ingest import load_chunks, load_documents, load_papers
     from .llm.client import LLMClient, LLMError
 
@@ -250,26 +252,38 @@ def _fiches(args: argparse.Namespace, settings: Settings) -> int:
     todo = sorted((pid for pid in chunks if pid in papers),
                   key=lambda pid: (levels.get(pid) != "full_text", papers[pid].rank))[: args.limit]
 
-    out = data / "fiches" / args.session
+    # Un dossier par version du prompt : les fiches d'une version auditée ne sont jamais écrasées.
+    out = data / "fiches" / args.session / PROMPT_VERSION
     out.mkdir(parents=True, exist_ok=True)
     index = _open_index(settings)
     kept_total = proposed_total = failures = 0
-    with LLMClient(settings.llm_base_url, settings.llm_model,
-                   settings.llm_api_key.get_secret_value() if settings.llm_api_key else None,
+    key = settings.llm_api_key.get_secret_value() if settings.llm_api_key else None
+    critic = (LLMClient(settings.llm_base_url, settings.llm_critic_model, key, settings.llm_timeout_s,
+                        settings.llm_max_retries) if settings.llm_critic_model else None)
+    with LLMClient(settings.llm_base_url, settings.llm_model, key,
                    settings.llm_timeout_s, settings.llm_max_retries) as llm:
         for i, pid in enumerate(todo, start=1):
             path = out / f"{pid}.json"
             if path.exists() and not args.force:
                 fiche = Fiche.model_validate_json(path.read_text(encoding="utf-8"))
+                changed = False
                 if args.reverify:
-                    fiche = reverify(fiche, chunks[pid])
+                    fiche, changed = reverify(fiche, chunks[pid]), True
+                if critic and fiche.critic_status != "done":
+                    try:
+                        fiche, changed = recritic(fiche, critic), True
+                    except (LLMError, ValueError) as exc:
+                        print(f"[{i}/{len(todo)}] {pid} : relecture toujours en échec ({str(exc)[:120]})",
+                              file=sys.stderr)
+                if changed:
                     path.write_text(fiche.model_dump_json(indent=2), encoding="utf-8")
                     (out / f"{pid}.md").write_text(render_markdown(fiche), encoding="utf-8")
             elif args.reverify:
                 continue
             else:
                 try:
-                    fiche = generate_fiche(papers[pid], chunks[pid], levels.get(pid, "abstract"), llm, index)
+                    fiche = generate_fiche(papers[pid], chunks[pid], levels.get(pid, "abstract"), llm, index,
+                                           critic=critic)
                 except LLMError as exc:
                     failures += 1
                     print(f"[{i}/{len(todo)}] {pid} : ÉCHEC LLM ({exc})", file=sys.stderr)
@@ -279,8 +293,11 @@ def _fiches(args: argparse.Namespace, settings: Settings) -> int:
             kept, proposed = support_stats(fiche)
             kept_total += kept
             proposed_total += proposed
-            print(f"[{i}/{len(todo)}] {pid} ({fiche.content_level}) : {kept}/{proposed} affirmations vérifiées")
+            print(f"[{i}/{len(todo)}] {pid} ({fiche.content_level}, relecture {fiche.critic_status}) : "
+                  f"{kept}/{proposed} affirmations conservées", flush=True)
 
+    if critic:
+        critic.close()
     rate = kept_total / proposed_total if proposed_total else 0.0
     print(f"Fiches : {len(todo) - failures}/{len(todo)} | affirmations conservées : {kept_total}/{proposed_total} "
           f"({rate:.0%}) | dossier : {out}")

@@ -63,6 +63,8 @@ class LLMClient:
         }
         if "gpt-oss" in self.model:
             body["reasoning_effort"] = "low"  # limite les tokens de raisonnement (quota par minute)
+        elif "qwen" in self.model and "groq.com" in self.base_url:
+            body["reasoning_format"] = "hidden"  # le raisonnement ne doit pas polluer la réponse JSON
 
         last = "erreur inconnue"
         for attempt in range(self.max_retries + 1):
@@ -77,9 +79,14 @@ class LLMClient:
                     content = data["choices"][0]["message"].get("content") or ""
                     return LLMResponse(content=content, model=data.get("model", self.model),
                                        usage=data.get("usage") or {}, fingerprint=data.get("system_fingerprint"))
-                if resp.status_code not in RETRY_STATUS:
+                # Groq renvoie 400 « json_validate_failed » quand une génération sort du JSON : réessayable.
+                json_failed = resp.status_code == 400 and "json_validate_failed" in resp.text
+                if resp.status_code not in RETRY_STATUS and not (json_failed and attempt < 2):
                     raise LLMError(f"HTTP {resp.status_code} : {resp.text[:300]}")
-                last = f"HTTP {resp.status_code}"
+                last = "JSON invalide généré" if json_failed else f"HTTP {resp.status_code}"
+                if json_failed:
+                    # À température 0, la même erreur se reproduirait à l'identique.
+                    body["temperature"] = 0.3
                 ra = resp.headers.get("retry-after")
                 try:
                     wait = float(ra) if ra else min(2.0 ** attempt * 2, 60.0)

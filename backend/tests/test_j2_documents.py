@@ -75,6 +75,12 @@ def test_split_text_overlap_and_bounds():
     assert "Sentence number 199" in parts[-1]
 
 
+def test_control_characters_removed():
+    from sciforecast.documents.extract import clean_text
+
+    assert clean_text("87.12% 412 \x0320,000 Medium\x07 end\x00") == "87.12% 412 20,000 Medium end"
+
+
 def test_abstract_chunks_have_no_page():
     chunks = abstract_to_chunks("W9", "Short abstract.", 1200, 200)
     assert len(chunks) == 1 and chunks[0].page_start is None and chunks[0].content_level == "abstract"

@@ -76,7 +76,6 @@ PDF_TEXT = ("Experiments run on thirty-two datasets showed that ACO gave the bes
     ("outperforming state-of-the-art rule induction algorithms with statistically significant differences",
      "normalized"),
     ("Experiments run on thirty‑two datasets showed that ACO gave the best results", "exact"),
-    ("The sampling method is not applicable ... when decision boundaries are complex", "segments"),
     ("Accuracy dropped by 12% on noisy data", "exact"),
 ])
 def test_match_quote_accepts_typographic_differences(quote, expected):
@@ -89,7 +88,8 @@ def test_match_quote_accepts_typographic_differences(quote, expected):
     "The sampling method is applicable to situations in which feature spaces are high dimensional",  # "not" retiré
     "Accuracy dropped by 21% on noisy data",                                                         # chiffre changé
     "Experiments run on thirty-two datasets showed that ACO gave the worst results",                 # mot changé
-    "The sampling method ... are complex",                                                           # segment trop court
+    "The sampling method ... are complex",                                                           # « ... » refusé
+    "The sampling method is not applicable ... when decision boundaries are complex",                # « ... » refusé (v2)
     "decision boundaries are complex ... The sampling method is not applicable",                     # ordre inversé
     "Accuracy dropped by 1234% on noisy data",                                                       # nombre inventé
 ])
@@ -140,7 +140,7 @@ def test_generate_fiche_keeps_supported_and_lists_rejected():
     assert len(fiche.content.results) == 1
     assert {u.field for u in fiche.unsupported} == {"results", "perspectives"}
     assert support_stats(fiche) == (2, 4)
-    assert fiche.model == "test-model" and fiche.prompt_version == "fiche-v1"
+    assert fiche.model == "test-model" and fiche.prompt_version == "fiche-v2"
     md = render_markdown(fiche)
     assert "non disponible" in md and "W1:c0002" in md and "2/4" in md
 
@@ -159,7 +159,7 @@ def test_reverify_recovers_claims_without_llm_call():
     })
     new = reverify(old, CHUNKS)
     assert len(new.content.results) == 1 and new.content.results[0].match == "exact"
-    assert [u.claim["quote"] for u in new.unsupported] == ["SHAP is perfect"]
+    assert [u.claim["quotes"] for u in new.unsupported] == [["SHAP is perfect"]]
     assert new.model == fiche.model and new.generated_at == fiche.generated_at
 
 
