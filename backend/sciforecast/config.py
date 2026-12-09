@@ -60,6 +60,9 @@ PILOT_TYPES = ["article", "preprint", "review"]
 PILOT_LANGUAGES = ["en"]
 PILOT_BACKTEST_CUTOFFS = ["2020-12-31", "2021-12-31", "2022-12-31"]
 PILOT_SESSION_ID = "20261207T192859Z-f44a6e"  # corpus pilote validé en J1
+# Version de fiches validée par l'audit humain, utilisée par la synthèse (J3).
+# fiche-v4 : T02 à 95 % ; fiche-v5 = v4 + passe de complétude, audit de contrôle 20/20.
+REFERENCE_FICHES_VERSION = "fiche-v5"
 
 
 def get_settings() -> Settings:
