@@ -1,6 +1,6 @@
 # Rapport du jalon J2 : documents, index et fiches
 
-Dates : 7 au 9 décembre 2026. Statut : **J2 validé. Critère T02 atteint avec la version fiche-v4 (38/40, soit 95 %).** Passe de complétude fiche-v5 en attente d'un audit de contrôle (section 8).
+Dates : 7 au 9 décembre 2026. Statut : **J2 validé. Critère T02 atteint avec la version fiche-v4 (38/40, soit 95 %).** **Version de référence : fiche-v5** (v4 complétée, audit de contrôle 20/20, 149 affirmations). Voir section 8.
 
 ## 1. Résumé
 
@@ -129,7 +129,7 @@ python scripts/audit_sample.py 20 31 fiche-v5 repaired   # audit de contrôle de
 python scripts/eval_critic.py fiche-v3 "6,11,17,31,34,37,38"   # filtres comparés à un audit passé
 ```
 
-## 8. Passe de complétude : fiche-v5 (en attente d'audit de contrôle)
+## 8. Passe de complétude : fiche-v5 (version de référence)
 
 **But :** récupérer le contenu perdu sans baisser la fidélité validée en v4. Les fiches v4 ne sont pas modifiées ; le résultat est dans iche-v5/.
 
@@ -152,8 +152,25 @@ epaired_from.
 
 Types en v5 : 56 résultats, 53 descriptions, 37 opinions, 2 prédictions. Coût de la passe : 0 $ (88 072 tokens).
 
-**Audit de contrôle :** 20 affirmations tirées parmi les 75 réparées seulement (graine 31), dans data/audit/J2_audit_fiche-v5_repaired.md. La v5 ne remplacera la v4 que si au moins 18 sur 20 (90 %) sont jugées fidèles. Sinon, la v4 reste la version de référence.
+**Audit de contrôle :** 20 affirmations tirées parmi les 75 réparées seulement (graine 31), dans `data/audit/J2_audit_fiche-v5_repaired.md`. La v5 ne remplaçait la v4 que si au moins 18 sur 20 étaient jugées fidèles.
+
+**Résultat : 20/20 OUI (100 %). La fiche-v5 devient la version de référence** (`REFERENCE_FICHES_VERSION` dans `backend/sciforecast/config.py`).
+
+Ce score porte uniquement sur les affirmations réparées ; les 73 autres viennent de la v4, déjà validée à 95 %. Sur 20 affirmations, l'incertitude reste large : un score de 20/20 reste compatible avec un taux réel d'environ 85 % ou plus.
+
+Corrections de l'audit appliquées et tracées (`data/audit/J2_corrections_fiche-v5.json`, script `scripts/apply_audit_corrections.py`, citations revérifiées) :
+- types corrigés : n° 1 et 14 en opinion, n° 3, 15 et 20 en result ;
+- n° 2 reformulée pour être compréhensible seule (« The review identifies the replicability of post-hoc explainability methodologies as a persisting constraint ») ;
+- n° 20 : « he » remplacé par l'auteur cité, Longo (2016), identifié dans le fragment précédent ;
+- n° 7 scindée en deux affirmations, une limite (result) et une perspective (opinion), chacune avec sa propre citation.
+
+Après corrections : **149 affirmations**. Les corrections de l'audit v4 sont aussi consignées dans `data/audit/J2_corrections_fiche-v4.json`.
+
+| Audit | Échantillon | Fidélité | Types justes |
+|---|---|---|---|
+| fiche-v4 (T02) | 40 sur 73 | 95 % | 65 % |
+| fiche-v5, contrôle | 20 sur 75 réparées | 100 % | 75 % |
 
 ## 9. Suite
 
-**J3 (synthèse) :** regrouper les affirmations par thème, repérer convergences et contradictions (F10–F12), et valider le critère T03. J3 utilisera la v5 si l'audit de contrôle la valide, la v4 sinon.
+**J3 (synthèse) :** regrouper les affirmations par thème, repérer convergences et contradictions (F10–F12), et valider le critère T03. J3 utilisera la fiche-v5 (149 affirmations).

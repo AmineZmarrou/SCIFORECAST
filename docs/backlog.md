@@ -52,3 +52,4 @@ Statuts : À faire, En cours, Fait (code + tests), Validé (démontré au jalon)
 | 2026-12-07 | Machine réelle : 7,4 Go de RAM, GPU AMD Radeon intégré, pas de GPU NVIDIA (différent du Dell G15 du cahier des charges) : le LLM tournera sur CPU |
 | 2026-12-07 | LLM retenu pour J2 : Groq (offre gratuite), openai/gpt-oss-120b (Apache 2.0) ; Ollama reste possible via LLM_BASE_URL |
 | 2026-12-09 | J2 validé : T02 atteint avec fiche-v4 (38/40, 95 %). Prochaines améliorations : complétude des fiches et typage |
+| 2026-12-09 | Passe de complétude fiche-v5 : 73 -> 149 affirmations, audit de contrôle 20/20 ; fiche-v5 devient la version de référence pour J3 |
