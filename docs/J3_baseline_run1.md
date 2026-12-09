@@ -40,3 +40,9 @@ Résultat run 1 : 2 cas atteints, 1 partiel, 2 manqués ; couverture 17/20.
 3. Les phrases de synthèse ne sont vérifiées par personne : une opinion d'auteurs y devient parfois une observation (« observes a direct trust increase »).
 4. Le filtre de consensus ne distingue pas « settled » de « not settled ».
 5. Les descriptions (objectif, méthode, périmètre) sont toutes exclues, si bien qu'un article qui n'a que des descriptions ne peut jamais être cité.
+
+## Addendum (2026-12-09, après écriture des règles, avant toute correction)
+
+Le script du contrôle 1 (`backend/scripts/eval_j3_cases.py`), appliqué à la sortie figée, reproduit les verdicts C1 à C3, V1 et P1 ci-dessus. Selon la règle écrite (seuls les articles **cités** dans une phrase ou une relation conservée comptent), la couverture du run 1 est de **16/20** et non 17/20 : W3144635834 est affecté à un thème mais n'est cité dans aucun élément conservé. Le chiffre de référence du run 1 est donc 16/20.
+
+Remarque sur la règle V1 : elle est remplie par tout point partagé citant 2 articles de la liste V1, même si ce point porte sur un autre sujet (dans le run 1, deux points sur le compromis précision/interprétabilité la remplissent aussi). La règle n'est pas modifiée ; ce défaut sera signalé avec le résultat.
