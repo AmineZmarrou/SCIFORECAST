@@ -6,6 +6,7 @@ Exemples :
 """
 
 import argparse
+import json
 from collections import Counter
 import logging
 import sys
@@ -324,7 +325,7 @@ def _synthesis(args: argparse.Namespace, settings: Settings) -> int:
     from .llm.client import LLMClient, LLMError
     from .synthesis.claims import load_claims
     from .synthesis.cluster import content_text, find_duplicates
-    from .synthesis.fusion import build_synthesis, render_markdown, to_json
+    from .synthesis.fusion import build_synthesis, coverage_trace, render_markdown, to_json
 
     data = settings.sciforecast_data_dir
     version = args.fiches or REFERENCE_FICHES_VERSION
@@ -351,10 +352,14 @@ def _synthesis(args: argparse.Namespace, settings: Settings) -> int:
     out = data / "synthesis" / args.session
     out.mkdir(parents=True, exist_ok=True)
     (out / "synthesis.json").write_text(to_json(syn), encoding="utf-8")
-    (out / "synthesis.md").write_text(render_markdown(syn, {c.claim_id: c for c in claims}), encoding="utf-8")
-    n_rel = Counter(r.kind for t in syn.themes for r in t.relations)
+    trace = coverage_trace(syn, claims)
+    (out / "coverage.json").write_text(json.dumps(trace, ensure_ascii=False, indent=1), encoding="utf-8")
+    (out / "synthesis.md").write_text(render_markdown(syn, {c.claim_id: c for c in claims}, trace), encoding="utf-8")
+    n_rel = Counter(r.kind for r in [r for t in syn.themes for r in t.relations] + syn.cross_relations)
     print(f"Synthèse : {len(syn.themes)} thèmes, {syn.papers_in_themes}/{syn.papers_total} articles, "
-          f"relations {dict(n_rel)}, hors thèmes {len(syn.unassigned_claim_ids)}, doublons {len(duplicates)}")
+          f"relations {dict(n_rel)} (dont entre thèmes {len(syn.cross_relations)}), hors thèmes "
+          f"{len(syn.unassigned_claim_ids)}, doublons {len(duplicates)}, articles cités "
+          f"{sum(r['status'] == 'cité' for r in trace)}/{len(trace)}")
     for t in syn.themes:
         print(f"  - {t.theme.label} : {t.n_papers} articles, {len(t.theme.claim_ids)} affirmations, "
               f"{len(t.relations)} relations, {len(t.rejected)} éléments rejetés")

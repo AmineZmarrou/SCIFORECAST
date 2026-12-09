@@ -1,17 +1,18 @@
-"""J3 : fusion des connaissances (F10, F11, F12)."""
+"""J3 : fusion des connaissances (F10, F11, F12), synthesis-v2."""
 
 import json
 from datetime import datetime, timezone
 
 import httpx
-import numpy as np
+import pytest
 
+from sciforecast.llm.client import LLMClient
 from sciforecast.synthesis.claims import ClaimRecord
 from sciforecast.synthesis.cluster import average_linkage, cluster_claims, content_text, find_duplicates, normalize
 from sciforecast.synthesis.fusion import (
-    ANALYSE_PROMPT, Theme, build_synthesis, check_relation, check_sentence, render_markdown,
+    ANALYSE_PROMPT, SENTENCE_PROMPT, Synthesis, Theme, ThemeSynthesis, build_synthesis, check_relation,
+    check_sentence, consensus_violation, coverage_trace, render_markdown,
 )
-from sciforecast.llm.client import LLMClient
 
 
 def rec(cid, statement, kind="result", year=2021):
@@ -36,8 +37,7 @@ def test_average_linkage_groups_close_vectors():
 
 def test_duplicates_only_within_same_paper():
     claims = [rec("W1#01", "a"), rec("W1#02", "a bis"), rec("W2#01", "a ter")]
-    vecs = [[1, 0], [1, 0.01], [1, 0]]
-    assert find_duplicates(claims, vecs) == {"W1#02": "W1#01"}
+    assert find_duplicates(claims, [[1, 0], [1, 0.01], [1, 0]]) == {"W1#02": "W1#01"}
 
 
 def test_cluster_keeps_descriptions_apart_and_requires_two_papers():
@@ -47,9 +47,36 @@ def test_cluster_keeps_descriptions_apart_and_requires_two_papers():
     assert [c.claim_id for c in isolated] == ["W3#01"] and [c.claim_id for c in desc] == ["W4#01"]
 
 
-# --- contrôles déterministes (F10, F12) ----------------------------------------------
+# --- filtre de consensus (F12) : tests appariés -------------------------------------
 
-IDS = {"W1#01", "W2#01", "W3#01"}
+@pytest.mark.parametrize(("asserted", "negated"), [
+    ("The question is settled.", "The question is not settled."),
+    ("There is a consensus that SHAP is unstable.", "There is no consensus on whether SHAP is stable."),
+    ("It is well-established that X.", "It is far from well-established that X."),
+    ("The issue has been resolved.", "The issue has not been resolved."),
+    ("There is general agreement on X.", "There is a lack of general agreement on X."),
+])
+def test_consensus_filter_paired(asserted, negated):
+    assert consensus_violation(asserted) is not None, asserted
+    assert consensus_violation(negated) is None, negated
+
+
+@pytest.mark.parametrize("text", ["Most studies agree that X.", "The literature shows that X.",
+                                  "Researchers unanimously report X.", "This is settled science."])
+def test_consensus_filter_rejects(text):
+    assert consensus_violation(text) is not None
+
+
+@pytest.mark.parametrize("text", ["The definition of explanation remains unsettled.",
+                                  "Whether explanations increase trust is yet to be settled.",
+                                  "Two papers report that evaluation is still open."])
+def test_consensus_filter_allows(text):
+    assert consensus_violation(text) is None
+
+
+# --- contrôles déterministes ---------------------------------------------------------
+
+IDS = {"W1#01", "W1#02", "W2#01", "W3#01"}
 
 
 def test_sentence_needs_sources_from_theme():
@@ -59,22 +86,28 @@ def test_sentence_needs_sources_from_theme():
     assert why is None and s.claim_ids == ["W1#01", "W2#01"] and s.n_papers == 2
 
 
-def test_consensus_language_rejected():
-    for text in ("There is a consensus that SHAP is unstable.", "Most studies agree that X.",
-                 "It is well-established that X.", "The literature shows that X."):
-        s, why = check_sentence({"text": text, "claim_ids": ["W1#01"]}, IDS)
-        assert s is None and "F12" in why, text
-    assert "consensus" in ANALYSE_PROMPT
+def test_shared_point_needs_two_distinct_papers():
+    s, why = check_sentence({"text": "Shared.", "claim_ids": ["W1#01", "W1#02"]}, IDS, min_papers=2)
+    assert s is None and "au moins 2 requis" in why
+    s, why = check_sentence({"text": "Shared.", "claim_ids": ["W1#01", "W2#01"]}, IDS, min_papers=2)
+    assert why is None and s.n_papers == 2
 
 
 def test_relation_checks():
     ok, why = check_relation({"kind": "contradiction", "topic": "t", "side_a": ["W1#01"], "side_b": ["W2#01"],
                               "explanation": "e", "conditions": "different domains"}, IDS)
-    assert why is None and ok.conditions == "different domains"
+    assert why is None and ok.conditions == "different domains" and ok.origin == "theme"
     assert check_relation({"kind": "contradiction", "side_a": ["W1#01"], "side_b": []}, IDS)[1] == "un des deux côtés est vide"
     assert "partagent" in check_relation({"kind": "nuance", "side_a": ["W1#01"], "side_b": ["W1#01", "W2#01"]}, IDS)[1]
-    assert "hors du thème" in check_relation({"kind": "nuance", "side_a": ["W1#01"], "side_b": ["W7#01"]}, IDS)[1]
-    assert check_relation({"kind": "opposition", "side_a": ["W1#01"], "side_b": ["W2#01"]}, IDS)[0] is None
+    assert "inconnus" in check_relation({"kind": "nuance", "side_a": ["W1#01"], "side_b": ["W7#01"]}, IDS)[1]
+    assert "même article" in check_relation({"kind": "nuance", "side_a": ["W1#01"], "side_b": ["W1#02"]}, IDS)[1]
+    assert check_relation({"kind": None, "side_a": ["W1#01"], "side_b": ["W2#01"]}, IDS)[0] is None
+
+
+def test_prompts_state_strength_rules():
+    assert "never \"X shows / measured / observed\"" in ANALYSE_PROMPT
+    assert "AT LEAST TWO DIFFERENT PAPERS" in ANALYSE_PROMPT
+    assert "argues that explanations increase trust" in SENTENCE_PROMPT and "needs a \"result\" claim" in SENTENCE_PROMPT
 
 
 # --- chaîne complète avec LLM simulés -------------------------------------------------
@@ -90,53 +123,90 @@ def llm(model, responses, calls):
                      sleep=lambda s: None, max_retries=0)
 
 
-def test_build_synthesis_end_to_end():
-    claims = [rec("W1#01", "There is a trade-off between accuracy and interpretability."),
-              rec("W2#01", "Prototype models are accurate and explainable."),
-              rec("W3#01", "Explanation evaluation is open.", kind="opinion"),
-              rec("W4#01", "Evaluation of explanations remains open."),
-              rec("W5#01", "This review covers 40 papers.", kind="description"),
-              rec("W6#01", "Unrelated isolated claim.")]
+CLAIMS = [rec("W1#01", "There is a trade-off between accuracy and interpretability."),
+          rec("W2#01", "Prototype models are accurate and explainable."),
+          rec("W3#01", "Explanation evaluation is open.", kind="opinion"),
+          rec("W4#01", "Evaluation of explanations remains open."),
+          rec("W5#01", "This review covers 40 papers on evaluation.", kind="description"),
+          rec("W6#01", "Unrelated isolated claim."),
+          rec("W7#01", "Explanations always increase trust.", kind="opinion")]
+
+
+def run_pipeline():
     calls = []
     writer = llm("w", [
         {"themes": [{"id": "T1", "label": "Accuracy vs interpretability", "definition": "d"},
                     {"id": "T2", "label": "Evaluation", "definition": "d"},
                     {"id": "T3", "label": "Single", "definition": "d"}]},
-        {"assignments": [{"claim_id": "W1#01", "theme_id": "T1"}, {"claim_id": "W2#01", "theme_id": "T1"},
+        {"assignments": [{"claim_id": "W1#01", "theme_id": "T1"},
+                         {"claim_id": "W2#01", "theme_id": "T2", "second_theme_id": "T1", "reason": "opposes W1"},
                          {"claim_id": "W3#01", "theme_id": "T2"}, {"claim_id": "W4#01", "theme_id": "T2"},
-                         {"claim_id": "W6#01", "theme_id": "T3"}, {"claim_id": "W5#01", "theme_id": "T1"}]},
+                         {"claim_id": "W5#01", "theme_id": "T2"}, {"claim_id": "W6#01", "theme_id": "T3"},
+                         {"claim_id": "W7#01", "theme_id": "none"}]},
         {"summary": [{"text": "W1 reports a trade-off; W2 reports accurate prototypes.", "claim_ids": ["W1#01", "W2#01"]},
                      {"text": "There is a consensus on X.", "claim_ids": ["W1#01"]}],
+         "shared_points": [{"text": "Only one paper.", "claim_ids": ["W1#01"]}],
          "relations": [{"kind": "contradiction", "topic": "Is the trade-off inevitable?", "side_a": ["W1#01"],
                         "side_b": ["W2#01"], "explanation": "e", "conditions": "general claim vs specific model"}]},
         {"shared_points": [{"text": "Two papers say evaluation is open.", "claim_ids": ["W3#01", "W4#01"]}],
+         "summary": [{"text": "W5 reviews 40 papers on evaluation.", "claim_ids": ["W5#01"]},
+                     {"text": "W3 measured that evaluation is open.", "claim_ids": ["W3#01"]}],
          "relations": [{"kind": "contradiction", "topic": "t", "side_a": ["W3#01"], "side_b": ["W4#01"],
                         "explanation": "e", "conditions": "c"}]},
+        {"relations": [{"kind": "contradiction", "topic": "Trust", "side_a": ["W7#01"], "side_b": ["W3#01"],
+                        "explanation": "e", "conditions": "c"},
+                       {"kind": "nuance", "topic": "bad", "side_a": ["W5#01"], "side_b": ["W1#01"]}]},
     ], calls)
-    critic = llm("c", [{"verdicts": [{"id": 1, "verdict": "contradiction", "reason": "cannot both hold"},
-                                     {"id": 2, "verdict": "compatible", "reason": "they agree"}]}], calls)
-    s = build_synthesis("S", "fiche-v5", claims, {}, writer, critic)
+    critic = llm("c", [
+        {"verdicts": [{"id": 1, "verdict": "contradiction", "reason": "cannot both hold"},
+                      {"id": 2, "verdict": "compatible", "reason": "they agree"},
+                      {"id": 3, "verdict": "nuance", "reason": "different evidence"}]},
+        # ordre : T1 synthèse ; T2 synthèse (W5, W3) ; T2 point partagé
+        {"verdicts": [{"id": 1, "verdict": "supported"}, {"id": 2, "verdict": "supported"},
+                      {"id": 3, "verdict": "partial", "reason": "opinion presented as measurement"},
+                      {"id": 4, "verdict": "supported"}]},
+    ], calls)
+    return build_synthesis("S", "fiche-v5", CLAIMS, {}, writer, critic), calls
 
+
+def test_build_synthesis_end_to_end():
+    s, calls = run_pipeline()
+    assert [m for m, _ in calls] == ["w", "w", "w", "w", "w", "c", "c"]
     assert [t.theme.label for t in s.themes] == ["Accuracy vs interpretability", "Evaluation"]  # T3 : 1 article
-    assert "W6#01" in s.unassigned_claim_ids and s.description_claim_ids == ["W5#01"]
-    assert "W5#01" not in s.themes[0].theme.claim_ids  # une description n'entre jamais dans un thème
     t1, t2 = s.themes
-    assert len(t1.summary) == 1 and any("F12" in r.reason for r in t1.rejected)
-    assert t1.relations[0].validation == "contradiction"
-    assert t2.relations == [] and any("compatible" in r.reason for r in t2.rejected)
-    assert t2.shared_points[0].n_papers == 2
-    assert s.papers_in_themes == 4 and s.writer_model == "w" and s.validator_model == "c"
-    assert [m for m, _ in calls] == ["w", "w", "w", "w", "c"]
+    assert t1.theme.secondary_claim_ids == ["W2#01"] and t1.n_papers == 2  # second thème justifié
+    assert "W5#01" in t2.theme.claim_ids and s.description_claim_ids == []
+    assert "W6#01" in s.unassigned_claim_ids and "W7#01" in s.unassigned_claim_ids
 
-    md = render_markdown(s, {c.claim_id: c for c in claims})
+    assert len(t1.summary) == 1 and t1.shared_points == []
+    reasons = " | ".join(r.reason for r in t1.rejected)
+    assert "F12" in reasons and "au moins 2 requis" in reasons
+    assert t1.relations[0].validation == "contradiction"
+
+    assert t2.relations == [] and any("compatible" in r.reason for r in t2.rejected)
+    assert [x.text for x in t2.summary] == ["W5 reviews 40 papers on evaluation."]
+    assert any("opinion presented as measurement" in r.reason for r in t2.rejected)
+    assert t2.shared_points[0].n_papers == 2 and t2.shared_points[0].check == "supported"
+
+    assert [r.topic for r in s.cross_relations] == ["Trust"] and s.cross_relations[0].kind == "nuance"
+    assert s.cross_relations[0].origin == "cross"
+    # Une description (W5#01) ne peut pas servir de côté dans une tension entre thèmes.
+    assert any("inconnus" in r.reason and "W5#01" in r.reason for r in s.cross_rejected)
+
+
+def test_coverage_trace_and_rendering():
+    s, _ = run_pipeline()
+    trace = {r["paper_id"]: r for r in coverage_trace(s, CLAIMS)}
+    assert trace["W1"]["status"] == "cité" and trace["W5"]["status"] == "cité"
+    assert trace["W6"]["status"] == "non cité" and "aucune affirmation affectée" in trace["W6"]["reason"]
+    assert trace["W7"]["status"] == "cité"  # cité par la relation entre thèmes
+    md = render_markdown(s, {c.claim_id: c for c in CLAIMS}, list(trace.values()))
     assert "Contradiction : Is the trade-off inevitable?" in md and "general claim vs specific model" in md
-    assert "pas un consensus" in md and "consensus on X" not in md
-    assert "aucun résultat rapporté" not in md  # chaque thème contient au moins un résultat
+    assert "Tensions entre thèmes" in md and "trouvée entre thèmes" in md
+    assert "articles cités sur 7" in md and "consensus on X" not in md
 
 
 def test_theme_without_results_is_flagged():
-    from sciforecast.synthesis.fusion import Synthesis, ThemeSynthesis
-
     ts = ThemeSynthesis(theme=Theme(theme_id="T1", label="Opinions only", definition="d",
                                     claim_ids=["W1#01", "W2#01"]), n_papers=2, evidence={"opinion": 2})
     s = Synthesis(session_id="S", fiches_version="v", themes=[ts], unassigned_claim_ids=[], description_claim_ids=[],
