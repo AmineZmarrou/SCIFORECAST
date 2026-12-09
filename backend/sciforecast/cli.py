@@ -56,6 +56,11 @@ def _parser() -> argparse.ArgumentParser:
     f.add_argument("--force", action="store_true", help="régénérer les fiches existantes")
     f.add_argument("--reverify", action="store_true",
                    help="revérifier les fiches existantes sans rappeler le LLM")
+
+    r = sub.add_parser("repair", help="Passe de complétude : réécrire les affirmations rejetées réparables")
+    r.add_argument("--session", default=PILOT_SESSION_ID)
+    r.add_argument("--source", default="fiche-v4", help="version de fiches à compléter (non modifiée)")
+    r.add_argument("--target", default="fiche-v5", help="dossier de sortie")
     return p
 
 
@@ -163,6 +168,8 @@ def main(argv: list[str] | None = None) -> int:
         return _search(args, settings)
     if args.command == "fiches":
         return _fiches(args, settings)
+    if args.command == "repair":
+        return _repair(args, settings)
     return _collect(args, settings)
 
 
@@ -301,6 +308,52 @@ def _fiches(args: argparse.Namespace, settings: Settings) -> int:
     rate = kept_total / proposed_total if proposed_total else 0.0
     print(f"Fiches : {len(todo) - failures}/{len(todo)} | affirmations conservées : {kept_total}/{proposed_total} "
           f"({rate:.0%}) | dossier : {out}")
+    return 0 if failures == 0 else 1
+
+
+def _repair(args: argparse.Namespace, settings: Settings) -> int:
+    """Complète une version de fiches validée, sans la modifier : résultat dans --target (reprenable)."""
+    from .analysis.fiche import Fiche, render_markdown, support_stats
+    from .analysis.repair import safe_repair
+    from .documents.ingest import load_chunks
+    from .llm.client import LLMClient
+
+    data = settings.sciforecast_data_dir
+    src = data / "fiches" / args.session / args.source
+    dst = data / "fiches" / args.session / args.target
+    if not src.exists():
+        print(f"Dossier source introuvable : {src}", file=sys.stderr)
+        return 2
+    if settings.llm_api_key is None or not settings.llm_critic_model:
+        print("GROQ_API_KEY et un modèle relecteur sont nécessaires.", file=sys.stderr)
+        return 2
+    dst.mkdir(parents=True, exist_ok=True)
+    chunks = load_chunks(data / "documents" / args.session)
+    key = settings.llm_api_key.get_secret_value()
+    paths = sorted(src.glob("*.json"))
+    before = after = failures = 0
+    with LLMClient(settings.llm_base_url, settings.llm_model, key, settings.llm_timeout_s,
+                   settings.llm_max_retries) as writer, \
+         LLMClient(settings.llm_base_url, settings.llm_critic_model, key, settings.llm_timeout_s,
+                   settings.llm_max_retries) as critic:
+        for i, path in enumerate(paths, start=1):
+            fiche = Fiche.model_validate_json(path.read_text(encoding="utf-8"))
+            out = dst / path.name
+            if out.exists():
+                repaired = Fiche.model_validate_json(out.read_text(encoding="utf-8"))
+            else:
+                repaired, err = safe_repair(fiche, chunks.get(fiche.paper_id, []), writer, critic)
+                if err:
+                    failures += 1
+                    print(f"[{i}/{len(paths)}] {fiche.paper_id} : ÉCHEC ({err})", file=sys.stderr, flush=True)
+                    continue
+                out.write_text(repaired.model_dump_json(indent=2), encoding="utf-8")
+                (dst / f"{fiche.paper_id}.md").write_text(render_markdown(repaired), encoding="utf-8")
+            b, a = support_stats(fiche)[0], support_stats(repaired)[0]
+            before += b
+            after += a
+            print(f"[{i}/{len(paths)}] {fiche.paper_id} : {b} -> {a} affirmations", flush=True)
+    print(f"Complétude : {before} -> {after} affirmations | échecs : {failures} | dossier : {dst}")
     return 0 if failures == 0 else 1
 
 

@@ -20,13 +20,14 @@ from sciforecast.documents.ingest import load_chunks
 size = int(sys.argv[1]) if len(sys.argv) > 1 else 40
 seed = int(sys.argv[2]) if len(sys.argv) > 2 else 7
 version = sys.argv[3] if len(sys.argv) > 3 else "fiche-v2"
+only_repaired = len(sys.argv) > 4 and sys.argv[4] == "repaired"  # audit de contrôle de la passe de complétude
 data = REPO_ROOT / "data"
 chunks = {c.chunk_id: c for cs in load_chunks(data / "documents" / PILOT_SESSION_ID).values() for c in cs}
 
 items = []
 for path in sorted(glob.glob(str(data / "fiches" / PILOT_SESSION_ID / version / "*.json"))):
     f = Fiche.model_validate_json(Path(path).read_text(encoding="utf-8"))
-    items += [(f, field, claim) for field, claim in f.content.items()]
+    items += [(f, field, claim) for field, claim in f.content.items() if claim.repaired_from or not only_repaired]
 
 sample = random.Random(seed).sample(items, min(size, len(items)))
 lines = [
@@ -57,7 +58,7 @@ for i, (f, field, claim) in enumerate(sample, start=1):
         "**Verdict :** ____  **Type correct :** ____  **Remarque :**",
         "",
     ]
-out = data / "audit" / f"J2_audit_{version}.md"
+out = data / "audit" / f"J2_audit_{version}{'_repaired' if only_repaired else ''}.md"
 out.parent.mkdir(parents=True, exist_ok=True)
 out.write_text("\n".join(lines), encoding="utf-8")
 print(f"{len(sample)} affirmations -> {out}")

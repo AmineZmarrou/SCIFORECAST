@@ -1,6 +1,6 @@
 # Rapport du jalon J2 : documents, index et fiches
 
-Dates : 7 au 9 décembre 2026. Statut : **J2 validé. Critère T02 atteint avec la version fiche-v4 (38/40, soit 95 %).**
+Dates : 7 au 9 décembre 2026. Statut : **J2 validé. Critère T02 atteint avec la version fiche-v4 (38/40, soit 95 %).** Passe de complétude fiche-v5 en attente d'un audit de contrôle (section 8).
 
 ## 1. Résumé
 
@@ -14,7 +14,7 @@ Dates : 7 au 9 décembre 2026. Statut : **J2 validé. Critère T02 atteint avec 
 | Audit humain T02 | 38 OUI, 2 PARTIEL, 0 NON sur 40, soit **95 %** (seuil 90 %) |
 | Références inventées | aucune |
 | Coût | 0 $ |
-| Tests automatisés | 125 réussis |
+| Tests automatisés | 130 réussis |
 
 ## 2. Chaîne mise en place
 
@@ -111,7 +111,7 @@ Toutes les versions sont conservées dans `data/fiches/<session>/`. Le dossier `
 | Élément | Emplacement | Dans Git |
 |---|---|---|
 | Code | `backend/sciforecast/` (documents, index, llm, analysis) | oui |
-| Tests | `backend/tests/` (125 tests) | oui |
+| Tests | `backend/tests/` (130 tests) | oui |
 | Fragments et état de l'ingestion | `data/documents/<session>/` | non |
 | PDF téléchargés | `data/documents/pdf/` | non (NF02 : pas de redistribution) |
 | Index Qdrant, modèles d'embeddings | `data/qdrant/`, `data/models/` | non |
@@ -124,10 +124,36 @@ python -m sciforecast.cli search "SHAP instability"
 python -m sciforecast.cli fiches --limit 20      # rédaction + relecture (GROQ_API_KEY dans .env)
 python -m sciforecast.cli fiches --reverify      # revérifier les citations sans rappeler le LLM
 python scripts/audit_sample.py 40 <graine> fiche-v4
+python -m sciforecast.cli repair                 # passe de complétude fiche-v4 -> fiche-v5
+python scripts/audit_sample.py 20 31 fiche-v5 repaired   # audit de contrôle des affirmations réparées
 python scripts/eval_critic.py fiche-v3 "6,11,17,31,34,37,38"   # filtres comparés à un audit passé
 ```
 
-## 8. Suite proposée
+## 8. Passe de complétude : fiche-v5 (en attente d'audit de contrôle)
 
-1. **Passe de complétude avant J3 :** réécrire au plus près de la citation les affirmations rejetées, les revérifier, et admettre le type « description » dans les résultats et les limites. Un audit de contrôle sur 20 affirmations, avec une nouvelle graine, vérifiera que la fidélité ne baisse pas.
-2. **J3 (synthèse) :** regrouper les affirmations par thème, repérer convergences et contradictions (F10–F12), et valider le critère T03.
+**But :** récupérer le contenu perdu sans baisser la fidélité validée en v4. Les fiches v4 ne sont pas modifiées ; le résultat est dans iche-v5/.
+
+**Méthode (
+epair-v1, commande python -m sciforecast.cli repair) :**
+- Seules les affirmations rejetées dont les citations sont valides sont reprises (rejet par la relecture, nuance supprimée, lien de cause ajouté). Les citations ne changent pas ; seule la phrase est réécrite.
+- Le rédacteur voit le motif du rejet et le texte qui précède la citation, et doit rester presque mot pour mot.
+- La nouvelle phrase repasse tous les contrôles : citations, nuance, lien de cause, puis relecture indépendante. Seules les phrases jugées « supported » entrent dans la fiche, avec le texte d'origine dans 
+epaired_from.
+- Le type « description » est désormais admis dans les résultats et les limites (relecteur critic-v4).
+
+| | fiche-v4 | fiche-v5 |
+|---|---|---|
+| Affirmations | 73 | **148** (dont 75 réparées) |
+| Fiches avec 2 affirmations ou moins | 6 | 1 |
+| Fiches avec objectif | 8 | 13 |
+| Fiches avec méthode | 6 | 11 |
+| Fiches avec données ou contexte | 4 | 9 |
+| Fiches avec résultats / limites / perspectives | 12 / 11 / 10 | 16 / 16 / 15 |
+
+Types en v5 : 56 résultats, 53 descriptions, 37 opinions, 2 prédictions. Coût de la passe : 0 $ (88 072 tokens).
+
+**Audit de contrôle :** 20 affirmations tirées parmi les 75 réparées seulement (graine 31), dans data/audit/J2_audit_fiche-v5_repaired.md. La v5 ne remplacera la v4 que si au moins 18 sur 20 (90 %) sont jugées fidèles. Sinon, la v4 reste la version de référence.
+
+## 9. Suite
+
+**J3 (synthèse) :** regrouper les affirmations par thème, repérer convergences et contradictions (F10–F12), et valider le critère T03. J3 utilisera la v5 si l'audit de contrôle la valide, la v4 sinon.

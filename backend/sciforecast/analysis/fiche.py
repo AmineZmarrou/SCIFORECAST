@@ -25,7 +25,7 @@ from ..llm.client import LLMClient, LLMError, parse_json
 from ..models import Paper
 
 PROMPT_VERSION = "fiche-v4"
-CRITIC_VERSION = "critic-v3"
+CRITIC_VERSION = "critic-v4"  # v4 : « description » admis dans résultats et limites (audit v4)
 NOT_AVAILABLE = "non disponible"
 MAX_CONTEXT_CHUNKS = 10
 MAX_QUOTES = 3
@@ -43,7 +43,7 @@ LIST_FIELDS = ("results", "limitations", "perspectives")
 # Types admis par champ. Objectif, méthode et contexte décrivent l'article : type « description ».
 ALLOWED_KINDS = {
     "objective": {"description"}, "method": {"description"}, "data_context": {"description"},
-    "results": {"result", "opinion"}, "limitations": {"result", "opinion"},
+    "results": {"result", "opinion", "description"}, "limitations": {"result", "opinion", "description"},
     "perspectives": {"opinion", "prediction"},
 }
 
@@ -64,6 +64,8 @@ class Claim(BaseModel):
     support: Support | None = None
     critic_note: str | None = None
     kind_original: ClaimKind | None = None
+    # Passe de complétude : affirmation réécrite à partir d'une affirmation rejetée (texte d'origine).
+    repaired_from: str | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -124,6 +126,8 @@ class Fiche(BaseModel):
     critic_version: str | None = None
     critic_status: Literal["done", "failed", "not_run"] = "not_run"
     critic_usage: dict = Field(default_factory=dict)
+    repair_version: str | None = None
+    repair_usage: dict = Field(default_factory=dict)
     generated_at: datetime
 
 
