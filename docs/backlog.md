@@ -15,7 +15,7 @@ Statuts : À faire, En cours, Fait (code + tests), Validé (démontré au jalon)
 | F06 | Extraction PDF (PyMuPDF / Docling), GROBID en extension | P0 | J2 | Fait | PyMuPDF ; 60 PDF sur 85 ouverts récupérés |
 | F07 | Index des fragments, recherche hybride | P0 | J2 | Fait | Qdrant local, bge-small + BM25, fusion RRF ; 4 909 fragments |
 | F08 | Fiche structurée par LLM, « non disponible » si absent | P0 | J2 | Fait | 20 fiches, Groq gpt-oss-120b |
-| F09 | Citations des passages ; résultat / opinion / prédiction séparés | P0 | J2 | En cours | 92 % des citations retrouvées ; audit humain T02 à faire |
+| F09 | Citations des passages ; résultat / opinion / prédiction séparés | P0 | J2 | Validé | T02 atteint : 95 % (fiche-v4, audit humain) ; types justes 65 %, à améliorer |
 | F10 | Thèmes avec sources, divergences, comparabilité | P0 | J3 | À faire | |
 | F11 | Liens entre concepts typés et sourcés | P1 | J3 | À faire | |
 | F12 | Majorité d'articles ≠ consensus | P0 | J3 | À faire | |
@@ -32,7 +32,7 @@ Statuts : À faire, En cours, Fait (code + tests), Validé (démontré au jalon)
 | NF01 | Sécurité : clés hors dépôt, validation des entrées | P0 | En cours | `.env` ignoré par Git ; clé API masquée dans les journaux ; variable de base préfixée `SCIFORECAST_` |
 | NF02 | Respect des droits et licences | P0 | En cours | Aucun contournement ; seules les versions ouvertes signalées seront téléchargées |
 | NF03 | Robustesse : timeouts, retries bornés, cache, états partiels | P0 | En cours | Fait pour la collecte |
-| NF04 | Provenance obligatoire, pas de citation inventée | P0 | En cours | Citations vérifiées par le code ; affirmations non retrouvées retirées des fiches |
+| NF04 | Provenance obligatoire, pas de citation inventée | P0 | Fait | Citations vérifiées par le code, relecture indépendante, attribution contrôlée |
 | NF05 | Performance et budget par session | P1 | En cours | Plafond `MAX_COST_USD_PER_SESSION` (0,05 $ par défaut) |
 | NF06 | Maintenabilité : modules, configuration centralisée, tests, docs | P1 | En cours | |
 | NF07 | Reproductibilité : versions, paramètres, horodatage | P0 | En cours | Session, filtre exact et date enregistrés |
@@ -51,3 +51,4 @@ Statuts : À faire, En cours, Fait (code + tests), Validé (démontré au jalon)
 | 2026-12-07 | LLM : local via Ollama (MIT), modèle qwen3:4b (Apache 2.0). Repli : qwen3:1.7b (Apache 2.0) si la machine est trop lente. Aucune API payante |
 | 2026-12-07 | Machine réelle : 7,4 Go de RAM, GPU AMD Radeon intégré, pas de GPU NVIDIA (différent du Dell G15 du cahier des charges) : le LLM tournera sur CPU |
 | 2026-12-07 | LLM retenu pour J2 : Groq (offre gratuite), openai/gpt-oss-120b (Apache 2.0) ; Ollama reste possible via LLM_BASE_URL |
+| 2026-12-09 | J2 validé : T02 atteint avec fiche-v4 (38/40, 95 %). Prochaines améliorations : complétude des fiches et typage |

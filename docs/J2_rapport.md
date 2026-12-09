@@ -1,6 +1,6 @@
 # Rapport du jalon J2 : documents, index et fiches
 
-Date : 2026-12-07. Statut : **fiche-v1 refusée à l'audit T02 (45 % de OUI) ; fiche-v2 refusée (75 %) ; fiche-v3 en attente d'audit**.
+Date : 2026-12-07. Statut : **fiche-v1 refusée à l'audit T02 (45 % de OUI) ; fiche-v2 refusée (75 %) ; fiche-v3 refusée (82,5 %) ; **fiche-v4 validée : T02 atteint (95 %)**.
 
 ## Chaîne mise en place
 
@@ -106,3 +106,24 @@ Coût : 0 $. Incident : Groq a renvoyé HTTP 403 (« Access denied ») pendant e
 Compromis : les fiches sont plus sûres mais moins complètes. Méthode renseignée dans 5 fiches sur 20, données/contexte dans 3 ; 4 fiches gardent 2 affirmations ou moins.
 
 Grille v3 : data/audit/J2_audit_fiche-v3.md, **nouvelle graine (11)** pour ne pas mesurer sur les mêmes affirmations que celles qui ont servi à corriger le système.
+
+## Audit T02 de fiche-v3 et version 4 : T02 atteint
+
+**Audit v3** (graine 11) : 33 OUI, 7 PARTIEL (82,5 %). Défaut commun : l'**attribution**. Les passages rapportaient le travail d'un article cité ([24], Adebayo et al. [118], Potash et al. 2017), et la fiche l'attribuait à l'article résumé (« The survey », « The authors »).
+
+**Correction v4** : le relecteur reçoit le texte qui précède la citation (jusqu'à 1 200 caractères, plus la fin du fragment précédent) et une règle d'attribution explicite. Ce texte n'est pas montré au rédacteur : dans un premier essai, il le recopiait comme citation (16 cas, essai conservé dans iche-v4-essai1/).
+
+**Résultats v4** : 197 affirmations proposées, **73 conservées** ; 20 fiches, toutes relues.
+
+**Audit v4** (40 affirmations sur 73, nouvelle graine 23) : **38 OUI, 2 PARTIEL, 0 NON : 95 %. Critère T02 atteint.**
+
+- Les 2 affirmations partielles (n° 18 et 28) ont été reformulées selon l'audit, leurs citations revérifiées, et marquées « corrigé par l'audit humain ». Le score de 95 % est celui mesuré avant correction.
+- **Types** (contrôle séparé de T02) : 26/40 jugés corrects. 14 corrections appliquées aux fiches et marquées comme telles. Erreurs principales : opinions classées en résultats (jugements des auteurs), descriptions de méthodes ou de périmètre classées en résultats.
+- Verdicts enregistrés : data/audit/J2_verdicts_fiche-v4.json.
+
+### Limites connues à l'issue de J2
+
+- **Complétude faible** : 73 affirmations pour 20 fiches ; 1 fiche vide, 6 fiches avec 2 affirmations ou moins ; méthode renseignée dans 6 fiches, données/contexte dans 4.
+- **Typage** : 65 % de types justes sur l'échantillon. Le type « description » doit être admis dans les résultats et limites pour décrire une méthode ou une revue.
+- **Rédacteur** : il suit mal la règle d'attribution (une seule affirmation nomme un travail cité) ; la fidélité repose surtout sur le relecteur, qui rejette environ 40 % des propositions.
+- **Coût d'itération** : chaque version complète consomme une grande partie du quota journalier gratuit de Groq.
