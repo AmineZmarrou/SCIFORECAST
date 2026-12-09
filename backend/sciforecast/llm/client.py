@@ -15,6 +15,7 @@ import httpx
 
 log = logging.getLogger(__name__)
 RETRY_STATUS = {429, 500, 502, 503, 504}
+MAX_RETRY_AFTER_S = 1800.0
 
 
 class LLMError(RuntimeError):
@@ -119,7 +120,8 @@ class LLMClient:
                     wait = min(2.0 ** attempt * 2, 60.0)
             if attempt < self.max_retries:
                 log.warning("LLM %s, nouvelle tentative %d/%d dans %.0fs", last, attempt + 1, self.max_retries, wait)
-                self.sleep(min(wait, 90.0))
+                # Retry-After long = plafond journalier gratuit : on attend (jusqu'à 30 min) plutôt que d'abandonner.
+                self.sleep(min(wait, MAX_RETRY_AFTER_S))
         raise LLMError(f"échec après {self.max_retries + 1} tentatives : {last}")
 
 
