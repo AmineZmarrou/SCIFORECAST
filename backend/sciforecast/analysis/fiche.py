@@ -24,8 +24,8 @@ from ..documents.models import Chunk
 from ..llm.client import LLMClient, LLMError, parse_json
 from ..models import Paper
 
-PROMPT_VERSION = "fiche-v3"
-CRITIC_VERSION = "critic-v2"
+PROMPT_VERSION = "fiche-v4"
+CRITIC_VERSION = "critic-v3"
 NOT_AVAILABLE = "non disponible"
 MAX_CONTEXT_CHUNKS = 10
 MAX_QUOTES = 3
@@ -58,6 +58,8 @@ class Claim(BaseModel):
     quotes: list[str] = Field(min_length=1, max_length=MAX_QUOTES)
     # Rempli par la vérification : pire correspondance parmi les citations (« segments » : fiches v1).
     match: Literal["exact", "normalized", "segments"] | None = None
+    # Texte qui précède la citation dans le fragment (pour juger qui parle : l'article ou un travail cité).
+    context: str | None = None
     # Rempli par la relecture indépendante.
     support: Support | None = None
     critic_note: str | None = None
@@ -153,6 +155,11 @@ Evidence rules (most important):
   even if it seems obvious. Prefer wording very close to the quote.
 - Never link two quotes by a cause ("so", "because", "therefore", "leading to") unless one quote
   states that link explicitly.
+- Attribution: each statement is read under the title of THIS paper. When a fragment reports another
+  work (reference such as "[24]", "et al.", "(Potash et al. 2017)", "the researchers in [25]"), the
+  statement must name it: "Adebayo et al. [118] found...", "The survey cited as [24] proposes...".
+  Never write "The authors", "The survey" or "This paper" for a cited work, and do not present a cited
+  authors' judgement as a fact.
 
 Fields and "kind":
 - objective, method, data_context: what the paper sets out to do, how, and on what data or scope.
@@ -189,7 +196,13 @@ Check each claim against these frequent errors; any of them means "partial":
    task such as "detection", a more specific example such as "vehicles" for "systems");
 3. the scope or subject shifts: one section presented as the whole paper's aim, the authors' own work
    presented as future work, two topics of the quote merged into one list;
-4. a cause or explanation links two facts that the quotes state separately.
+4. a cause or explanation links two facts that the quotes state separately, or a choice of the
+   authors is presented as one more cause of a difficulty;
+5. attribution: the statement is read under the title of the paper being summarised. If the quote or
+   the TEXT BEFORE QUOTE reports another work ("[24]", "et al.", "(Potash et al. 2017)", "the
+   authors" of a cited study), the statement must name that work. "The survey", "The authors",
+   "Authors found" or a bare fact then wrongly credits the summarised paper. A reference may appear
+   several sentences earlier and be followed by "it", "they" or "the authors": follow that link.
 Lines "TERMS NOT IN QUOTES" list statement words absent from the quotes: each must be a pure
 rewording, otherwise the verdict is "partial".
 
@@ -216,11 +229,29 @@ def select_chunks(paper_id: str, chunks: list[Chunk], index=None) -> list[Chunk]
     return sorted(chosen.values(), key=lambda c: order.get(c.chunk_id, 10**6))
 
 
-def build_user_prompt(paper: Paper, chunks: list[Chunk]) -> str:
+PRECEDING_CHARS = 400  # fin du fragment précédent : souvent là que se trouve la référence citée
+
+
+def previous_chunk(chunk_id: str, all_chunks: dict[str, Chunk] | None) -> Chunk | None:
+    """Fragment qui précède dans le même article (identifiants séquentiels « W…:c0012 »)."""
+    if not all_chunks or ":c" not in chunk_id:
+        return None
+    paper, num = chunk_id.rsplit(":c", 1)
+    if not num.isdigit() or int(num) <= 1:
+        return None
+    return all_chunks.get(f"{paper}:c{int(num) - 1:0{len(num)}d}")
+
+
+def build_user_prompt(paper: Paper, chunks: list[Chunk], all_chunks: dict[str, Chunk] | None = None) -> str:
     parts = [f"Paper: {paper.title} ({paper.publication_year})", "Source fragments:"]
     for c in chunks:
         loc = f"section={c.section}" + (f", page={c.page_start}" if c.page_start else "")
-        parts.append(f'<fragment id="{c.chunk_id}" {loc}>\n{c.text}\n</fragment>')
+        prev = previous_chunk(c.chunk_id, all_chunks)
+        lead = ""
+        if prev and prev.chunk_id not in {x.chunk_id for x in chunks}:
+            lead = (f"<preceding_text_for_attribution_only>{prev.text[-PRECEDING_CHARS:]}"
+                    f"</preceding_text_for_attribution_only>\n")
+        parts.append(f'<fragment id="{c.chunk_id}" {loc}>\n{lead}{c.text}\n</fragment>')
     parts.append("Fill the JSON sheet now.")
     return "\n\n".join(parts)
 
@@ -316,6 +347,37 @@ def novel_terms(statement: str, quotes: list[str]) -> list[str]:
     return out
 
 
+# --- attribution (audit T02 de fiche-v3) ---------------------------------------
+
+# Audit v3 : la référence qui dit « qui parle » se trouvait jusqu'à ~920 caractères avant la citation.
+CONTEXT_CHARS = 1200
+
+
+def _locate(nq: str, t: str) -> int:
+    """Position de la citation normalisée dans le texte ; repli sur ses premiers mots si la citation
+    ne correspond qu'après retrait des appels de note (correspondance « normalized »)."""
+    i = t.find(nq)
+    if i != -1:
+        return i
+    head = " ".join(nq.split()[:6])
+    return t.find(head) if len(head) >= MIN_QUOTE_CHARS else -1
+
+
+def quote_context(quote: str, texts: list[str]) -> str | None:
+    """Texte qui précède la citation (jusqu'à CONTEXT_CHARS, coupé en début de phrase)."""
+    nq = _norm(quote).strip(" .,;:\"'")
+    for raw in texts:
+        t = _norm(raw)
+        i = _locate(nq, t)
+        if i != -1:
+            before = t[max(0, i - CONTEXT_CHARS):i]
+            if i > CONTEXT_CHARS:
+                cut = re.search(r"(?<=[.!?])\s+", before)
+                before = before[cut.end():] if cut else before
+            return before.strip() or None
+    return None
+
+
 def rewording_issue(claim: Claim) -> str | None:
     """Rejets sûrs, sans modèle : nuance supprimée, lien de cause ajouté."""
     quotes = " ".join(claim.quotes)
@@ -328,8 +390,9 @@ def rewording_issue(claim: Claim) -> str | None:
     return None
 
 
-def verify_claim(claim: Claim, chunks_by_id: dict[str, Chunk]) -> str | None:
-    """Retourne la raison du rejet, ou None si chaque citation est retrouvée dans les fragments cités."""
+def verify_claim(claim: Claim, chunks_by_id: dict[str, Chunk], all_chunks: dict[str, Chunk] | None = None) -> str | None:
+    """Retourne la raison du rejet, ou None si chaque citation est retrouvée dans les fragments cités.
+    Le texte « preceding_text » n'est jamais accepté comme source d'une citation (contexte seulement)."""
     unknown = [cid for cid in claim.chunk_ids if cid not in chunks_by_id]
     if unknown:
         return f"identifiant(s) de fragment inconnu(s) : {unknown}"
@@ -345,10 +408,16 @@ def verify_claim(claim: Claim, chunks_by_id: dict[str, Chunk]) -> str | None:
             return "citation introuvable dans les fragments cités"
         kinds.append(kind)
     claim.match = "normalized" if "normalized" in kinds else "exact"
+    # Contexte d'attribution : fin du fragment précédent + début du fragment cité, jusqu'à la citation.
+    first = chunks_by_id[claim.chunk_ids[0]]
+    prev = previous_chunk(first.chunk_id, all_chunks)
+    lead = [prev.text[-PRECEDING_CHARS:] + " " + first.text] if prev else []
+    claim.context = quote_context(claim.quotes[0], lead + texts)
     return rewording_issue(claim)
 
 
-def verify_content(raw: dict, chunks_by_id: dict[str, Chunk]) -> tuple[FicheContent, list[UnsupportedClaim]]:
+def verify_content(raw: dict, chunks_by_id: dict[str, Chunk],
+                   all_chunks: dict[str, Chunk] | None = None) -> tuple[FicheContent, list[UnsupportedClaim]]:
     kept: dict = {f: [] for f in LIST_FIELDS}
     rejected: list[UnsupportedClaim] = []
 
@@ -363,7 +432,7 @@ def verify_content(raw: dict, chunks_by_id: dict[str, Chunk]) -> tuple[FicheCont
             return None
         if field in SINGLE_FIELDS and claim.kind != "description":
             claim.kind_original, claim.kind = claim.kind, "description"  # règle déterministe
-        reason = verify_claim(claim, chunks_by_id)
+        reason = verify_claim(claim, chunks_by_id, all_chunks)
         if reason:
             rejected.append(UnsupportedClaim(field=field, claim=claim.model_dump(), reason=reason))
             return None
@@ -387,7 +456,8 @@ def build_critic_prompt(items: list[tuple[str, Claim]]) -> str:
         quotes = "\n".join(f'    QUOTE {j}: "{q}"' for j, q in enumerate(c.quotes, start=1))
         novel = novel_terms(c.statement, c.quotes)
         hint = f"\n    TERMS NOT IN QUOTES: {', '.join(novel)}" if novel else ""
-        parts.append(f"[{i}] FIELD: {field}\n    KIND: {c.kind}\n    STATEMENT: {c.statement}\n{quotes}{hint}")
+        ctx = f'\n    TEXT BEFORE QUOTE 1 (same fragment): "{c.context}"' if c.context else ""
+        parts.append(f"[{i}] FIELD: {field}\n    KIND: {c.kind}\n    STATEMENT: {c.statement}{ctx}\n{quotes}{hint}")
     return "Claims to check:\n\n" + "\n\n".join(parts)
 
 
@@ -460,12 +530,15 @@ def generate_fiche(paper: Paper, chunks: list[Chunk], content_level: str, llm: L
                    critic: LLMClient | None = None) -> Fiche:
     context = select_chunks(paper.openalex_id, chunks, index)
     by_id = {c.chunk_id: c for c in context}
+    all_by_id = {c.chunk_id: c for c in chunks}
+    # Le texte précédent n'est pas montré au rédacteur : il le recopiait comme citation (16 cas en v4).
+    # Il sert seulement au relecteur, via claim.context.
     resp = llm.chat_json(SYSTEM_PROMPT, build_user_prompt(paper, context), max_tokens=WRITER_MAX_TOKENS)
     try:
         raw = parse_json(resp.content)
     except (ValueError, json.JSONDecodeError):
         raw = {}
-    content, rejected = verify_content(raw, by_id)
+    content, rejected = verify_content(raw, by_id, all_by_id)
     if not raw:
         rejected.append(UnsupportedClaim(field="*", claim={"raw": resp.content[:500]}, reason="réponse non JSON"))
 
@@ -526,7 +599,7 @@ def reverify(fiche: Fiche, chunks: list[Chunk]) -> Fiche:
             raw[u.field].append(u.claim)
         else:
             others.append(u)
-    content, rejected = verify_content(raw, by_id)  # l'avis de relecture est conservé dans chaque affirmation
+    content, rejected = verify_content(raw, by_id, {c.chunk_id: c for c in chunks})  # avis de relecture conservé
     return fiche.model_copy(update={"content": content, "unsupported": rejected + others})
 
 

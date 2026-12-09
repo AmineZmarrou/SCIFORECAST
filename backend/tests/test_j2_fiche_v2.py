@@ -4,6 +4,7 @@ import json
 from datetime import datetime, timezone
 
 import httpx
+import pytest
 
 from sciforecast.analysis.fiche import (
     CRITIC_PROMPT, SYSTEM_PROMPT, Claim, Fiche, FicheContent, apply_critic, build_critic_prompt, generate_fiche,
@@ -204,6 +205,30 @@ def test_json_validate_failed_is_retried():
     with LLMClient("https://x/v1", "m", "K", transport=httpx.MockTransport(handler), sleep=lambda s: None) as c:
         c.chat_json("s", "u")
     assert attempts["n"] == 2 and temps == [0, 0.3]
+
+
+def test_parse_duration():
+    from sciforecast.llm.client import parse_duration
+
+    assert parse_duration("38.962s") == pytest.approx(38.962)
+    assert parse_duration("1m26.4s") == pytest.approx(86.4)
+    assert parse_duration("577ms") == pytest.approx(0.577)
+    assert parse_duration(None) is None and parse_duration("soon") is None
+
+
+def test_client_waits_when_token_quota_is_low():
+    waits = []
+
+    def handler(req):
+        return httpx.Response(200, headers={"x-ratelimit-remaining-tokens": "500",
+                                            "x-ratelimit-reset-tokens": "30s"},
+                              json={"choices": [{"message": {"content": "{}"}}]})
+
+    with LLMClient("https://x/v1", "m", "K", transport=httpx.MockTransport(handler), sleep=waits.append) as c:
+        c.chat_json("s", "u", max_tokens=2000)
+        assert waits == []           # premier appel : quota inconnu
+        c.chat_json("s", "u", max_tokens=2000)
+    assert len(waits) == 1 and 29 < waits[0] <= 31
 
 
 def test_critic_failure_is_flagged_not_hidden():
