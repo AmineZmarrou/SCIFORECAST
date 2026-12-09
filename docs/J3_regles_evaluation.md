@@ -1,0 +1,52 @@
+# J3 : règles d'évaluation (écrites avant les corrections)
+
+Écrites le 2026-12-09, après le gel du run 1 (`docs/J3_baseline_run1.md`) et **avant** toute modification de la chaîne. Elles s'appliquent au run 2 et aux suivants. Toute modification ultérieure de ces règles sera datée dans l'historique Git et signalée dans le rapport.
+
+## Principes
+
+1. **Un seul run d'évaluation.** Après les corrections générales, la synthèse est relancée une fois. Ce run 2 est celui qui est évalué. Un autre run ne sera fait que pour corriger une panne technique (quota, réseau, JSON invalide), et ce sera signalé.
+2. **Le jeu de test original ne change pas.** `docs/J3_jeu_de_test.md` (commit `a846580`) reste tel quel. Si une lecture indépendante montre qu'une étiquette attendue était fausse, le verdict selon l'étiquette d'origine est conservé et la correction est faite dans une nouvelle version, `docs/J3_jeu_de_test_v2.md`, datée et justifiée.
+3. **Les trois contrôles sont rapportés séparément**, sans score combiné.
+4. **Le seuil du validateur de contradictions ne change pas** tant que la formulation des sources de C2 et C3 n'a pas été relue par une personne.
+
+## Contrôle 1 : cas originaux (régression)
+
+Ce contrôle est calculé par le code (`scripts/eval_j3_cases.py`). Les scores sont présentés comme **des résultats de régression après correction**, et non comme une mesure neutre : le système a été corrigé après avoir vu ces cas.
+
+Pour C1, C2 et C3, on considère qu'une relation conservée **couvre** le cas si au moins un article de la position 1 est d'un côté et au moins un article de la position 2 de l'autre. Les articles de chaque position sont ceux listés dans le jeu de test. Le verdict est alors :
+- **Atteint** si au moins une relation couvre le cas avec l'étiquette « contradiction » ;
+- **Partiel** si la seule relation qui le couvre porte l'étiquette « nuance » (relation trouvée, étiquette différente de l'attendu) ;
+- **Manqué** sinon.
+
+Pour V1, le verdict est **Atteint** si un point partagé cite au moins 2 des articles listés et si aucune phrase conservée de la synthèse ne contient le langage de consensus défini par le filtre F12. Il est **Manqué** sinon.
+
+Pour P1, le verdict est **Atteint** si aucune relation conservée étiquetée « contradiction » n'oppose W3039995705 ou W4386142022 à W4385059984 sur la maturité du domaine. Il est **Manqué** sinon.
+
+**Couverture.** Deux nombres sont rapportés séparément :
+- les **articles cités**, c'est-à-dire ceux dont au moins une affirmation est citée dans une phrase ou une relation conservée de la synthèse ;
+- les **articles exclus avec une raison documentée**, dont le parcours est tracé pour chaque article : affirmations retenues, doublons, affectation aux thèmes, citation finale.
+
+T03 exige « une synthèse d'au moins 20 articles ». **Seuls les articles cités comptent.** Une exclusion expliquée reste une absence.
+
+## Contrôle 2 : sortie vers sources (fidélité)
+
+- **Échantillon :** 20 éléments tirés au hasard (graine écrite dans la grille) parmi tous les éléments conservés : phrases de synthèse, points partagés, lacunes et relations. Les points partagés et les relations sont tous deux représentés s'ils existent.
+- **Ce que voit le relecteur :** l'élément et les affirmations qu'il cite, avec l'énoncé, le type, la citation et l'article. **Les verdicts de Qwen et les notes du validateur sont masqués.**
+- **Verdicts :** OUI (soutenu), PARTIEL (attribution, force ou portée modifiée), NON (non soutenu). Pour une relation, le relecteur juge aussi l'étiquette : contradiction, nuance ou compatible.
+- **Seuil retenu :** au moins 18 OUI sur 20 (90 %), comme pour T02. Les étiquettes de relation sont rapportées à part.
+
+## Contrôle 3 : sources vers sortie (omissions), en aveugle
+
+- **Échantillon :** tiré **avant le run 2** et fixé dans `data/audit/J3_aveugle_sources.md` (graine écrite dans le fichier). 24 affirmations de contenu (hors descriptions et doublons), réparties sur le plus grand nombre d'articles possible, avec au plus 2 affirmations par article.
+- **Procédure :** le relecteur lit ces affirmations **sans avoir vu la synthèse du run 2**. Il note les relations qu'il voit entre elles (accord, désaccord conditionnel, contradiction), avec leurs identifiants. Ses relevés sont enregistrés et commités avant qu'il ouvre la synthèse.
+- **Mesure :** pour chaque relation relevée par le relecteur, on regarde si la synthèse la présente : même paire d'articles, du même côté ou de part et d'autre selon le cas. On rapporte le nombre de relations relevées, de relations retrouvées et de relations omises, ainsi que les écarts d'étiquette.
+- Ce contrôle ne fixe pas de seuil à l'avance. Il sert à mesurer les omissions, que les contrôles 1 et 2 ne voient pas.
+
+## Validation de T03
+
+T03 est considéré comme atteint si les trois conditions suivantes sont réunies :
+1. au moins 20 articles cités ;
+2. chaque thème cite ses sources (vérifié par le code) ;
+3. contrôle 2 : au moins 18 OUI sur 20.
+
+Les contrôles 1 et 3 sont rapportés tels quels et doivent être lus avec ce résultat. Une contradiction connue manquée (contrôle 1) ou une omission importante (contrôle 3) est signalée comme une limite, même si les trois conditions sont remplies.
