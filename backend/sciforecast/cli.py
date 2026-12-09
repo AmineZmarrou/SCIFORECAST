@@ -6,6 +6,7 @@ Exemples :
 """
 
 import argparse
+from collections import Counter
 import logging
 import sys
 
@@ -56,6 +57,10 @@ def _parser() -> argparse.ArgumentParser:
     f.add_argument("--force", action="store_true", help="régénérer les fiches existantes")
     f.add_argument("--reverify", action="store_true",
                    help="revérifier les fiches existantes sans rappeler le LLM")
+
+    y = sub.add_parser("synthesis", help="J3 : thèmes, convergences, contradictions et synthèse")
+    y.add_argument("--session", default=PILOT_SESSION_ID)
+    y.add_argument("--fiches", default=None, help="version de fiches (défaut : REFERENCE_FICHES_VERSION)")
 
     r = sub.add_parser("repair", help="Passe de complétude : réécrire les affirmations rejetées réparables")
     r.add_argument("--session", default=PILOT_SESSION_ID)
@@ -170,6 +175,8 @@ def main(argv: list[str] | None = None) -> int:
         return _fiches(args, settings)
     if args.command == "repair":
         return _repair(args, settings)
+    if args.command == "synthesis":
+        return _synthesis(args, settings)
     return _collect(args, settings)
 
 
@@ -309,6 +316,50 @@ def _fiches(args: argparse.Namespace, settings: Settings) -> int:
     print(f"Fiches : {len(todo) - failures}/{len(todo)} | affirmations conservées : {kept_total}/{proposed_total} "
           f"({rate:.0%}) | dossier : {out}")
     return 0 if failures == 0 else 1
+
+
+def _synthesis(args: argparse.Namespace, settings: Settings) -> int:
+    from .config import REFERENCE_FICHES_VERSION
+    from .index.qdrant_index import FastEmbedDense
+    from .llm.client import LLMClient, LLMError
+    from .synthesis.claims import load_claims
+    from .synthesis.cluster import content_text, find_duplicates
+    from .synthesis.fusion import build_synthesis, render_markdown, to_json
+
+    data = settings.sciforecast_data_dir
+    version = args.fiches or REFERENCE_FICHES_VERSION
+    fiches_dir = data / "fiches" / args.session / version
+    if not fiches_dir.exists():
+        print(f"Fiches introuvables : {fiches_dir}", file=sys.stderr)
+        return 2
+    if settings.llm_api_key is None or not settings.llm_critic_model:
+        print("GROQ_API_KEY et un modèle relecteur sont nécessaires.", file=sys.stderr)
+        return 2
+    claims = load_claims(fiches_dir)
+    embedder = FastEmbedDense(settings.embedding_model, data / "models")
+    duplicates = find_duplicates(claims, embedder.embed_documents([content_text(c.statement) for c in claims]))
+    key = settings.llm_api_key.get_secret_value()
+    try:
+        with LLMClient(settings.llm_base_url, settings.llm_model, key, settings.llm_timeout_s,
+                       settings.llm_max_retries) as llm, \
+             LLMClient(settings.llm_base_url, settings.llm_critic_model, key, settings.llm_timeout_s,
+                       settings.llm_max_retries) as critic:
+            syn = build_synthesis(args.session, version, claims, duplicates, llm, critic)
+    except (LLMError, ValueError) as exc:
+        print(f"Synthèse interrompue : {str(exc)[:200]}", file=sys.stderr)
+        return 1
+    out = data / "synthesis" / args.session
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "synthesis.json").write_text(to_json(syn), encoding="utf-8")
+    (out / "synthesis.md").write_text(render_markdown(syn, {c.claim_id: c for c in claims}), encoding="utf-8")
+    n_rel = Counter(r.kind for t in syn.themes for r in t.relations)
+    print(f"Synthèse : {len(syn.themes)} thèmes, {syn.papers_in_themes}/{syn.papers_total} articles, "
+          f"relations {dict(n_rel)}, hors thèmes {len(syn.unassigned_claim_ids)}, doublons {len(duplicates)}")
+    for t in syn.themes:
+        print(f"  - {t.theme.label} : {t.n_papers} articles, {len(t.theme.claim_ids)} affirmations, "
+              f"{len(t.relations)} relations, {len(t.rejected)} éléments rejetés")
+    print(f"  Dossier : {out}")
+    return 0
 
 
 def _repair(args: argparse.Namespace, settings: Settings) -> int:
