@@ -17,5 +17,27 @@ services:
       timeout: 3s
       retries: 10
 
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Clés OpenAlex / Groq lues dans .env (jamais copiées dans l'image, voir .dockerignore).
+    env_file: .env
+    environment:
+      # Dans le conteneur, la base s'appelle « postgres » (et non 127.0.0.1).
+      SCIFORECAST_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-sciforecast}
+      SCIFORECAST_DATA_DIR: /data
+      SCIFORECAST_API_HOST: 0.0.0.0
+      # Le conteneur écoute sur toutes ses interfaces : un jeton est obligatoire (l'API refuse sinon).
+      SCIFORECAST_API_TOKEN: ${SCIFORECAST_API_TOKEN:?SCIFORECAST_API_TOKEN manquant dans .env}
+    ports:
+      - "127.0.0.1:${SCIFORECAST_API_PORT:-8077}:8077"
+    volumes:
+      - ./data:/data
+
 volumes:
   pgdata:

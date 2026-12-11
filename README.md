@@ -7,6 +7,39 @@ Plateforme intelligente de recherche scientifique, de fusion des connaissances e
 
 ---
 
+## Démarrage rapide (Docker)
+
+Prérequis : Docker Desktop lancé, un fichier `.env` complété à partir de `.env.example` (clés gratuites OpenAlex et Groq, mot de passe PostgreSQL, `SCIFORECAST_API_TOKEN`).
+
+```powershell
+docker compose up -d --build        # PostgreSQL + API
+docker compose ps                   # les deux services doivent être « healthy »
+```
+
+- API : http://127.0.0.1:8077 ; documentation interactive : http://127.0.0.1:8077/docs
+- Toutes les routes sauf `/health` exigent l'en-tête `Authorization: Bearer <SCIFORECAST_API_TOKEN>`.
+- Les services n'écoutent que sur la machine locale (127.0.0.1). Les données restent dans `data/` (monté dans le conteneur).
+
+| Route | Rôle |
+|---|---|
+| `POST /research-sessions` | Lancer une collecte (traitement long, renvoie un job) |
+| `GET /research-sessions`, `GET /research-sessions/{id}` | Lister les sessions, état d'une session et de ses jobs |
+| `GET /jobs/{id}`, `POST /jobs/{id}/cancel` | Suivre ou annuler un traitement |
+| `GET /sessions/{id}/papers` | Articles retenus (filtre `access`, pagination) |
+| `GET /papers/{id}/analysis` | Fiche scientifique d'un article |
+| `GET /sessions/{id}/synthesis` | Synthèse et couverture des articles |
+| `GET /sessions/{id}/forecasts` | Tendances, comparaison à la baseline, prévision, mots-clés |
+| `GET /sessions/{id}/report` | Rapport assemblé (JSON) |
+
+Exemple :
+
+```powershell
+$h = @{ Authorization = "Bearer <jeton>" }
+Invoke-RestMethod http://127.0.0.1:8077/research-sessions -Headers $h
+```
+
+Les étapes lourdes (ingestion, fiches, synthèse, tendances) se lancent pour l'instant en ligne de commande (`python -m sciforecast.cli <commande> --help`). Le sujet étudié est un profil (`--topic`, voir `backend/sciforecast/topics.py`) ; le pilote est la XAI.
+
 ## 1. Le problème
 
 La littérature scientifique est volumineuse, dispersée entre plusieurs bases et souvent inaccessible en texte intégral. Pour se faire une vision d'ensemble d'un domaine, il faut rechercher, lire, comparer et interpréter des dizaines d'articles à la main.

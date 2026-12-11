@@ -3,6 +3,7 @@
 import logging
 import uuid
 from collections import Counter
+from collections.abc import Callable
 
 from pydantic import ValidationError
 
@@ -40,11 +41,14 @@ def _check_filters(p: Paper, f: SearchFilters) -> str | None:
     return None
 
 
-def collect(filters: SearchFilters, client: OpenAlexClient, max_cost_usd: float | None = None) -> CollectionResult:
-    """Collecte paginée. `max_cost_usd` plafonne le coût API de la session (NF05)."""
+def collect(filters: SearchFilters, client: OpenAlexClient, max_cost_usd: float | None = None,
+            should_stop: Callable[[], bool] | None = None, session_id: str | None = None) -> CollectionResult:
+    """Collecte paginée. `max_cost_usd` plafonne le coût API de la session (NF05).
+    `should_stop` est consulté entre deux pages : s'il renvoie vrai, la collecte s'arrête proprement et la
+    session est marquée partielle (annulation demandée par l'API)."""
     filter_str = build_filter(filters)
     session = ResearchSession(
-        id=now_utc().strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:6],
+        id=session_id or now_utc().strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:6],
         filters=filters,
         request_filter=filter_str,
         request_params=dict(EXTRA_PARAMS),
@@ -84,6 +88,10 @@ def collect(filters: SearchFilters, client: OpenAlexClient, max_cost_usd: float 
                 )
                 session.partial = True
                 log.warning("Budget de session atteint, collecte arrêtée")
+                break
+            if more_pages and should_stop is not None and should_stop():
+                session.errors.append("annulation demandée ; collecte arrêtée")
+                session.partial = True
                 break
     except OpenAlexError as exc:
         session.errors.append(str(exc))

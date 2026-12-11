@@ -33,6 +33,13 @@ class Settings(BaseSettings):
 
     sciforecast_data_dir: Path = REPO_ROOT / "data"
 
+    # --- API (J6) -------------------------------------------------------------------
+    # Écoute locale par défaut. Dans Docker : 0.0.0.0, avec un jeton obligatoire.
+    api_host: str = Field("127.0.0.1", validation_alias="SCIFORECAST_API_HOST")
+    # 8077 : le port 8000 est souvent déjà pris (autre projet Docker sur ce poste).
+    api_port: int = Field(8077, ge=1, le=65535, validation_alias="SCIFORECAST_API_PORT")
+    api_token: SecretStr | None = Field(None, validation_alias="SCIFORECAST_API_TOKEN")
+
     # --- LLM (API compatible OpenAI : Groq par défaut, Ollama possible) ---------
     # Ollama local : LLM_BASE_URL=http://localhost:11434/v1 et LLM_MODEL=qwen3:4b
     llm_base_url: str = "https://api.groq.com/openai/v1"
