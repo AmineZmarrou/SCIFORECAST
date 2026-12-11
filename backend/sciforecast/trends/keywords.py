@@ -21,13 +21,14 @@ Les mots-clés qui reformulent la requête (« explainable AI »…) sont exclus
 from pydantic import BaseModel
 
 from ..connectors.openalex import OpenAlexClient
-from .series import SERIES_FILTERS
+from ..topics import XAI, TopicProfile
+from .series import series_filters
 
 GROUP_LIMIT = 200
 EMERGING_RATIO = 2.0
 MIN_COUNT = 30
 MIN_EXPECTED = 5
-QUERY_KEYWORDS = {"explainable-ai", "explainable-artificial-intelligence", "xai", "artificial-intelligence"}
+QUERY_KEYWORDS = set(XAI.excluded_keywords)
 PERIODS = [(2018, 2020), (2021, 2022), (2023, 2024), (2025, 2025)]
 
 
@@ -109,8 +110,9 @@ def _short(key: str) -> str:
     return key.rstrip("/").rsplit("/", 1)[-1]
 
 
-def fetch_groups(client: OpenAlexClient, dimension: str, start: int, end: int) -> PeriodGroups:
-    flt = f"{SERIES_FILTERS['xai']},publication_year:{start}-{end}"
+def fetch_groups(client: OpenAlexClient, dimension: str, start: int, end: int,
+                 profile: TopicProfile = XAI) -> PeriodGroups:
+    flt = f"{series_filters(profile)['xai']},publication_year:{start}-{end}"
     data = client._get("/works", {"filter": flt, "group_by": dimension, "per_page": GROUP_LIMIT})
     totals = client._get("/works", {"filter": flt, "per_page": 1})
     groups = [GroupCount(key=_short(str(g["key"])), label=str(g.get("key_display_name") or g["key"]), count=int(g["count"]))

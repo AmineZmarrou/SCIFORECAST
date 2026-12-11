@@ -68,7 +68,11 @@ def _parser() -> argparse.ArgumentParser:
     tr.add_argument("--year-end", type=int, default=None, help="défaut : année en cours (signalée incomplète)")
     tr.add_argument("--horizon", type=int, default=2)
 
-    sub.add_parser("keywords", help="J4 : mots-clés et sujets émergents ou en recul (F13)")
+    kw = sub.add_parser("keywords", help="J4 : mots-clés et sujets émergents ou en recul (F13)")
+
+    topic_help = "profil de sujet : « xai » (défaut) ou chemin d'un JSON (voir sciforecast/topics.py)"
+    for p_ in (y, tr, kw):
+        p_.add_argument("--topic", default=None, help=topic_help)
 
     r = sub.add_parser("repair", help="Passe de complétude : réécrire les affirmations rejetées réparables")
     r.add_argument("--session", default=PILOT_SESSION_ID)
@@ -190,6 +194,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "keywords":
         return _keywords(args, settings)
     return _collect(args, settings)
+
+
+def _profile(args: argparse.Namespace):
+    from .topics import load_profile
+
+    return load_profile(getattr(args, "topic", None))
 
 
 def _open_index(settings: Settings):
@@ -356,7 +366,7 @@ def _synthesis(args: argparse.Namespace, settings: Settings) -> int:
                        settings.llm_max_retries) as llm, \
              LLMClient(settings.llm_base_url, settings.llm_critic_model, key, settings.llm_timeout_s,
                        settings.llm_max_retries) as critic:
-            syn = build_synthesis(args.session, version, claims, duplicates, llm, critic)
+            syn = build_synthesis(args.session, version, claims, duplicates, llm, critic, _profile(args))
     except (LLMError, ValueError) as exc:
         print(f"Synthèse interrompue : {str(exc)[:200]}", file=sys.stderr)
         return 1
@@ -392,7 +402,7 @@ def _trends(args: argparse.Namespace, settings: Settings) -> int:
         mailto=settings.openalex_mailto, timeout_s=settings.openalex_timeout_s,
         max_retries=settings.openalex_max_retries,
     ) as client:
-        series = collect_series(client, args.year_start, year_end, today)
+        series = collect_series(client, args.year_start, year_end, today, _profile(args))
 
     pts = series.complete_points()
     years, shares = [p.year for p in pts], [p.share for p in pts]
@@ -440,7 +450,7 @@ def _trends(args: argparse.Namespace, settings: Settings) -> int:
 
 def _keywords(args: argparse.Namespace, settings: Settings) -> int:
     from .trends.keywords import (
-        PERIODS, QUERY_KEYWORDS, compute_trends, declining, emerging, fetch_groups, undecided,
+        PERIODS, compute_trends, declining, emerging, fetch_groups, undecided,
     )
 
     result = {}
@@ -451,8 +461,10 @@ def _keywords(args: argparse.Namespace, settings: Settings) -> int:
         max_retries=settings.openalex_max_retries,
     ) as client:
         for dim, name in (("keywords.id", "keywords"), ("primary_topic.id", "topics")):
-            periods = [fetch_groups(client, dim, a, b) for a, b in PERIODS]
-            exclude = QUERY_KEYWORDS if name == "keywords" else {"T12026"}  # sujet « XAI » lui-même
+            profile = _profile(args)
+            periods = [fetch_groups(client, dim, a, b, profile) for a, b in PERIODS]
+            # mots-clés qui reformulent la requête ; sujets OpenAlex identiques au sujet étudié
+            exclude = set(profile.excluded_keywords) if name == "keywords" else set(profile.excluded_topics)
             trends = compute_trends(periods, 0, len(periods) - 1, exclude=exclude)
             groups = {"emerging": emerging(trends), "declining": declining(trends), "undecided": undecided(trends)}
             result[name] = {"periods": [p.model_dump() for p in periods],

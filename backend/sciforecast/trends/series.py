@@ -22,18 +22,25 @@ from datetime import date, datetime, timezone
 
 from pydantic import BaseModel, Field
 
-from ..config import PILOT_QUERY
 from ..connectors.openalex import OpenAlexClient
+from ..topics import XAI, TopicProfile
 
-AI_SUBFIELD = "1702"
+AI_SUBFIELD = XAI.reference_subfield
 COVERAGE_JUMP = 0.12   # +12 % de travaux toutes disciplines en un an : on soupçonne un changement de couverture
 BASE_FILTER = "is_paratext:false,type:article|preprint|review,language:en"
-SERIES_FILTERS = {
-    "xai": f"title_and_abstract.search:{PILOT_QUERY},{BASE_FILTER}",
-    "xai_in_ai": f"title_and_abstract.search:{PILOT_QUERY},primary_topic.subfield.id:{AI_SUBFIELD},{BASE_FILTER}",
-    "ai": f"primary_topic.subfield.id:{AI_SUBFIELD},{BASE_FILTER}",
-    "all": BASE_FILTER,
-}
+def series_filters(profile: TopicProfile = XAI) -> dict[str, str]:
+    """Filtres des quatre séries. Les clés gardent leurs noms du pilote pour la compatibilité des fichiers :
+    « xai » = sujet étudié, « xai_in_ai » = sujet dans la sous-discipline de référence, « ai » = référence."""
+    q, ref = profile.query, profile.reference_subfield
+    return {
+        "xai": f"title_and_abstract.search:{q},{BASE_FILTER}",
+        "xai_in_ai": f"title_and_abstract.search:{q},primary_topic.subfield.id:{ref},{BASE_FILTER}",
+        "ai": f"primary_topic.subfield.id:{ref},{BASE_FILTER}",
+        "all": BASE_FILTER,
+    }
+
+
+SERIES_FILTERS = series_filters(XAI)
 
 
 class YearPoint(BaseModel):
@@ -66,11 +73,12 @@ def fetch_counts(client: OpenAlexClient, flt: str) -> tuple[dict[int, int], floa
 
 
 def build_series(raw: dict[str, dict[int, int]], year_start: int, year_end: int, today: date,
-                 cost: float = 0.0) -> TrendSeries:
+                 cost: float = 0.0, profile: TopicProfile = XAI) -> TrendSeries:
+    filters = series_filters(profile)
     points = []
     prev_all = None
     for y in range(year_start, year_end + 1):
-        counts = {name: raw[name].get(y, 0) for name in SERIES_FILTERS}
+        counts = {name: raw[name].get(y, 0) for name in filters}
         share = counts["xai_in_ai"] / counts["ai"] if counts["ai"] else None
         change = (counts["all"] / prev_all - 1) if prev_all else None
         points.append(YearPoint(year=y, counts=counts, share=share, complete=y < today.year,
@@ -81,13 +89,14 @@ def build_series(raw: dict[str, dict[int, int]], year_start: int, year_end: int,
               "les comptes bruts de cette année ne sont pas comparables aux précédents." for p in points if p.coverage_break]
     notes.append("Comptes lus aujourd'hui : OpenAlex révise ses données. Ce ne sont pas les valeurs visibles à "
                  "l'époque (limite pour les tests historiques).")
-    return TrendSeries(query=PILOT_QUERY, year_start=year_start, year_end=year_end, filters=dict(SERIES_FILTERS),
+    return TrendSeries(query=profile.query, year_start=year_start, year_end=year_end, filters=filters,
                        points=points, retrieved_at=datetime.now(timezone.utc), cost_usd=cost, notes=notes)
 
 
-def collect_series(client: OpenAlexClient, year_start: int, year_end: int, today: date | None = None) -> TrendSeries:
+def collect_series(client: OpenAlexClient, year_start: int, year_end: int, today: date | None = None,
+                   profile: TopicProfile = XAI) -> TrendSeries:
     raw, cost = {}, 0.0
-    for name, flt in SERIES_FILTERS.items():
+    for name, flt in series_filters(profile).items():
         raw[name], c = fetch_counts(client, f"{flt},publication_year:{year_start}-{year_end}")
         cost += c
-    return build_series(raw, year_start, year_end, today or date.today(), cost)
+    return build_series(raw, year_start, year_end, today or date.today(), cost, profile)
