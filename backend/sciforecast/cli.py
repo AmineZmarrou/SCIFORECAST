@@ -68,6 +68,8 @@ def _parser() -> argparse.ArgumentParser:
     tr.add_argument("--year-end", type=int, default=None, help="défaut : année en cours (signalée incomplète)")
     tr.add_argument("--horizon", type=int, default=2)
 
+    sub.add_parser("keywords", help="J4 : mots-clés et sujets émergents ou en recul (F13)")
+
     r = sub.add_parser("repair", help="Passe de complétude : réécrire les affirmations rejetées réparables")
     r.add_argument("--session", default=PILOT_SESSION_ID)
     r.add_argument("--source", default="fiche-v4", help="version de fiches à compléter (non modifiée)")
@@ -185,6 +187,8 @@ def main(argv: list[str] | None = None) -> int:
         return _synthesis(args, settings)
     if args.command == "trends":
         return _trends(args, settings)
+    if args.command == "keywords":
+        return _keywords(args, settings)
     return _collect(args, settings)
 
 
@@ -431,6 +435,42 @@ def _trends(args: argparse.Namespace, settings: Settings) -> int:
         print(f"  {f.year} : part prévue {f.value:.3%} {band}")
     for n in series.notes:
         print(f"  Note : {n}")
+    return 0
+
+
+def _keywords(args: argparse.Namespace, settings: Settings) -> int:
+    from .trends.keywords import (
+        PERIODS, QUERY_KEYWORDS, compute_trends, declining, emerging, fetch_groups, undecided,
+    )
+
+    result = {}
+    with OpenAlexClient(
+        base_url=settings.openalex_base_url,
+        api_key=settings.openalex_api_key.get_secret_value() if settings.openalex_api_key else None,
+        mailto=settings.openalex_mailto, timeout_s=settings.openalex_timeout_s,
+        max_retries=settings.openalex_max_retries,
+    ) as client:
+        for dim, name in (("keywords.id", "keywords"), ("primary_topic.id", "topics")):
+            periods = [fetch_groups(client, dim, a, b) for a, b in PERIODS]
+            exclude = QUERY_KEYWORDS if name == "keywords" else {"T12026"}  # sujet « XAI » lui-même
+            trends = compute_trends(periods, 0, len(periods) - 1, exclude=exclude)
+            groups = {"emerging": emerging(trends), "declining": declining(trends), "undecided": undecided(trends)}
+            result[name] = {"periods": [p.model_dump() for p in periods],
+                            **{k: [dict(t.model_dump(), status=t.status, growth=t.growth, decline=t.decline)
+                                   for t in v] for k, v in groups.items()}}
+            labels = [p.label for p in periods]
+            print(f"=== {name} ({', '.join(f'{p.label}: {p.total} travaux' for p in periods)})")
+            for title, key, attr in (("émergents", "emerging", "growth"), ("en recul", "declining", "decline"),
+                                     ("indécidables (trop peu de données au départ)", "undecided", None)):
+                print(f"  {title} ({labels[0]} -> {labels[-1]}) :")
+                for t in groups[key][:12]:
+                    v = getattr(t, attr) if attr else None
+                    ratio = f"x{v:.2f}" if v else ("nouveau" if attr else f"{t.expected_start:.1f} attendus au départ")
+                    shares = " -> ".join("—" if s is None else f"{s:.1%}" for s in t.shares.values())
+                    print(f"    {t.label[:42]:<42} {shares}  {ratio}  [{t.status}]  n={t.end_count}")
+    out = settings.sciforecast_data_dir / "trends"
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "keywords.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
     return 0
 
 
