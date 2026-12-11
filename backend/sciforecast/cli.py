@@ -63,6 +63,11 @@ def _parser() -> argparse.ArgumentParser:
     y.add_argument("--session", default=PILOT_SESSION_ID)
     y.add_argument("--fiches", default=None, help="version de fiches (défaut : REFERENCE_FICHES_VERSION)")
 
+    tr = sub.add_parser("trends", help="J4 : séries normalisées, comparaison à la baseline, prévision")
+    tr.add_argument("--year-start", type=int, default=2010)
+    tr.add_argument("--year-end", type=int, default=None, help="défaut : année en cours (signalée incomplète)")
+    tr.add_argument("--horizon", type=int, default=2)
+
     r = sub.add_parser("repair", help="Passe de complétude : réécrire les affirmations rejetées réparables")
     r.add_argument("--session", default=PILOT_SESSION_ID)
     r.add_argument("--source", default="fiche-v4", help="version de fiches à compléter (non modifiée)")
@@ -178,6 +183,8 @@ def main(argv: list[str] | None = None) -> int:
         return _repair(args, settings)
     if args.command == "synthesis":
         return _synthesis(args, settings)
+    if args.command == "trends":
+        return _trends(args, settings)
     return _collect(args, settings)
 
 
@@ -364,6 +371,66 @@ def _synthesis(args: argparse.Namespace, settings: Settings) -> int:
         print(f"  - {t.theme.label} : {t.n_papers} articles, {len(t.theme.claim_ids)} affirmations, "
               f"{len(t.relations)} relations, {len(t.rejected)} éléments rejetés")
     print(f"  Dossier : {out}")
+    return 0
+
+
+def _trends(args: argparse.Namespace, settings: Settings) -> int:
+    from datetime import date
+
+    from .trends.models import BASELINE, backtest, forecast, score
+    from .trends.series import collect_series
+
+    today = date.today()
+    year_end = args.year_end or today.year
+    with OpenAlexClient(
+        base_url=settings.openalex_base_url,
+        api_key=settings.openalex_api_key.get_secret_value() if settings.openalex_api_key else None,
+        mailto=settings.openalex_mailto, timeout_s=settings.openalex_timeout_s,
+        max_retries=settings.openalex_max_retries,
+    ) as client:
+        series = collect_series(client, args.year_start, year_end, today)
+
+    pts = series.complete_points()
+    years, shares = [p.year for p in pts], [p.share for p in pts]
+    first_usable = next((p.year for p in pts if p.counts["xai_in_ai"] >= 20), years[0])
+    years_m = [y for y in years if y >= first_usable]
+    shares_m = [v for y, v in zip(years, shares) if y >= first_usable]
+    cutoffs = [y for y in years_m if years_m[0] + 4 <= y <= years_m[-1] - 1]
+    results = backtest(years_m, shares_m, cutoffs, args.horizon)
+    scores = score(results)
+    best = next((s for s in scores if s.beats_baseline), None)
+    chosen = best.model if best else BASELINE
+    fc = forecast(years_m, shares_m, chosen, args.horizon, interval_cutoffs=cutoffs)
+    base_fc = forecast(years_m, shares_m, BASELINE, args.horizon, interval_cutoffs=cutoffs)
+
+    out = settings.sciforecast_data_dir / "trends"
+    out.mkdir(parents=True, exist_ok=True)
+    report = {
+        "series": series.model_dump(mode="json"), "model_years": [years_m[0], years_m[-1]], "cutoffs": cutoffs,
+        "horizon": args.horizon, "backtests": [r.model_dump() for r in results],
+        "scores": [s.model_dump() for s in scores], "chosen_model": chosen,
+        "chosen_reason": (f"{chosen} bat la baseline ({BASELINE})" if best
+                          else f"aucun modèle ne bat la baseline : prévision = baseline ({BASELINE})"),
+        "forecast": [f.model_dump() for f in fc], "baseline_forecast": [f.model_dump() for f in base_fc],
+    }
+    (out / "trends.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    print(f"Série : {len(series.points)} années, coût {series.cost_usd:.4f} $")
+    print(f"{'année':>5} {'xai':>7} {'xai∩IA':>7} {'IA':>8} {'part':>7} {'total Δ':>8}")
+    for p in series.points:
+        flag = (" incomplète" if not p.complete else "") + (" RUPTURE" if p.coverage_break else "")
+        ch = f"{p.coverage_change:+.0%}" if p.coverage_change is not None else ""
+        share = f"{p.share:.3%}" if p.share is not None else "-"
+        print(f"{p.year:>5} {p.counts['xai']:>7} {p.counts['xai_in_ai']:>7} {p.counts['ai']:>8} {share:>7} {ch:>8}{flag}")
+    print(f"Modèles évalués sur {years_m[0]}-{years_m[-1]}, coupures {cutoffs}, horizon {args.horizon}")
+    for s in scores:
+        print(f"  {s.model:<12} MAE={s.mae:.5f} MAPE={s.mape:.1%} n={s.n} bat la baseline : {s.beats_baseline}")
+    print(f"Retenu : {report['chosen_reason']}")
+    for f in fc:
+        band = f"[{f.low:.3%} ; {f.high:.3%}]" if f.low is not None else "(intervalle non estimable)"
+        print(f"  {f.year} : part prévue {f.value:.3%} {band}")
+    for n in series.notes:
+        print(f"  Note : {n}")
     return 0
 
 
