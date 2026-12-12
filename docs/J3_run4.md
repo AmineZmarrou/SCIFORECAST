@@ -18,8 +18,8 @@ Run lancé le 2026-12-12 selon l'amendement (2) des règles, avec le code du com
 ## Les relations ont toutes disparu
 
 Aucune relation n'a été gardée :
-- 13 relations proposées ont été écartées par le validateur, qui les a jugées « compatibles » ou sans verdict (10), ou par la relecture de leur explication (1) ;
-- 5 autres ont été rejetées par les contrôles du code, parce qu'elles citaient des identifiants hors du thème ou opposaient un article à lui-même.
+- 11 relations proposées ont été écartées par la relecture : 10 jugées « compatibles » ou sans verdict par le validateur, et 1 dont l'explication a été rejetée ;
+- 6 autres ont été rejetées par les contrôles du code, parce qu'elles citaient des identifiants hors du thème (3) ou opposaient un article à lui-même (3).
 
 La nouvelle consigne (« pas de tension construite entre deux idées indépendantes ») et la relecture plus stricte ont donc supprimé toutes les divergences. C'est le défaut inverse du run 3.
 
