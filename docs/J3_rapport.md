@@ -30,7 +30,7 @@ Calculé par `scripts/eval_j3_cases.py`. Le système a été corrigé après avo
 
 Écart sur V1 : le script rejette toute phrase qui contient le mot « consensus ». Or la règle renvoie au filtre F12, qui autorise les formes niées. La phrase en cause est une lacune : « There is an absence of consensus on a formal definition… », que F12 accepte. Le script n'a pas été modifié après coup : les deux lectures sont données.
 
-La seuil du validateur n'a pas changé (règle 4). Aucune contradiction n'est conservée au run 3 : le validateur rétrograde tout en nuance, ce qui explique C1 et C2 « partiel ».
+Le seuil du validateur n'a pas changé (règle 4). Aucune contradiction n'est conservée au run 3 : le validateur rétrograde tout en nuance, ce qui explique C1 et C2 « partiel ».
 
 ## Contrôle 2 : fidélité (sortie vers sources)
 

@@ -35,7 +35,8 @@ VALIDATION = {
     "fiche-v5": "validée : fiche-v4 (T02 95 %) complétée, audit de contrôle des affirmations ajoutées 20/20",
     "synthesis-v1": "non validée (run 1 : base de référence, T03 non atteint)",
     "synthesis-v2": "non validée : T03 non atteint (couverture 14/20)",
-    "synthesis-v3": "non validée : T03 non atteint (19/20 articles cités, run 3), contrôles humains 2 et 3 en attente",
+    "synthesis-v3": ("non validée : T03 non atteint (run 3 : 19/20 articles cités ; fidélité 12/20, seuil 18 ; "
+                     "omissions 3 relations sur 5 ; relecture assistée par IA, non aveugle)"),
 }
 
 CSS = """
