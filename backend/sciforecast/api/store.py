@@ -90,9 +90,25 @@ class Store:
         path = self.data / "synthesis" / check_session_id(session_id) / "coverage.json"
         return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
 
-    def trends(self) -> dict:
-        return read_json(self.data / "trends" / "trends.json", "prévision (lancez « sciforecast.cli trends »)")
+    def trends_dir(self, session_id: str | None) -> Path:
+        """Tendances propres à la session (étape « tendances » de l'API) si elles existent, sinon celles du
+        pilote (data/trends)."""
+        if session_id:
+            own = self.data / "trends" / check_session_id(session_id)
+            if (own / "trends.json").is_file():
+                return own
+        return self.data / "trends"
 
-    def keywords(self) -> dict | None:
-        path = self.data / "trends" / "keywords.json"
+    def trends(self, session_id: str | None = None) -> dict:
+        return read_json(self.trends_dir(session_id) / "trends.json",
+                         "prévision (onglet « Traitements », étape « Tendances »)")
+
+    def keywords(self, session_id: str | None = None) -> dict | None:
+        path = self.trends_dir(session_id) / "keywords.json"
         return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+
+    def trend_profile(self, session_id: str | None = None) -> dict:
+        from ..topics import XAI
+
+        path = self.trends_dir(session_id) / "profile.json"
+        return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else XAI.model_dump()

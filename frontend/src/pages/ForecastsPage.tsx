@@ -32,9 +32,12 @@ export default function ForecastsPage({ sessionId }: { sessionId: string }) {
   if (loading) return <Loading what="Chargement des tendances" />;
   if (error) return <ErrorBox error={error} />;
   const d = data!;
+  // Première année affichée : 2017 pour le pilote, sinon la première année où le sujet a des travaux.
+  const firstYear = d.inferred_profile
+    ? (d.series.find((p) => (p.counts.xai_in_ai ?? 0) > 0)?.year ?? 2017) : 2017;
   const rows: Record<number, any> = {};
   for (const p of d.series) {
-    if (p.year < 2017 || p.share === null) continue;
+    if (p.year < firstYear || p.share === null) continue;
     rows[p.year] = { year: p.year, observed: p.complete ? p.share * 100 : null,
       partial: !p.complete ? p.share * 100 : null, brk: p.coverage_break };
   }
@@ -52,11 +55,20 @@ export default function ForecastsPage({ sessionId }: { sessionId: string }) {
     <section>
       {!d.same_query && (
         <div className="box warn">
-          Les tendances ont été calculées pour une autre requête (<code>{d.trend_query}</code>) que celle de cette
-          session (<code>{d.session_query}</code>).
+          Les tendances affichées sont celles du sujet pilote (<code>{d.trend_query}</code>), pas celles de cette
+          session (<code>{d.session_query}</code>). Pour calculer celles de cette session, lancez l'étape
+          « Tendances » dans l'onglet « Traitements » (environ une minute, sans LLM).
         </div>
       )}
-      <h2>Part de la XAI dans les publications en IA</h2>
+      {d.same_query && d.inferred_profile && (
+        <div className="box">
+          Discipline de référence choisie automatiquement : <b>{d.reference_label}</b> (sous-discipline OpenAlex{" "}
+          {d.reference_subfield}, la plus fréquente parmi les travaux de la requête). Mots-clés qui reprennent la
+          requête exclus. Ces tendances ne sont pas auditées.
+        </div>
+      )}
+      <h2>Part de « {d.same_query ? d.topic_label : "IA explicable (XAI)"} » dans les publications en{" "}
+        {d.same_query ? d.reference_label : "Artificial Intelligence"}</h2>
       <p className="muted small">
         Indicateur normalisé : il neutralise l'essentiel des changements de couverture d'OpenAlex.
         Ruptures de couverture : {breaks.join(", ") || "aucune"}. Il mesure l'activité de publication, ni l'adoption ni une causalité.

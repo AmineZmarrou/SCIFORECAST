@@ -7,10 +7,11 @@ const STEPS: [PipelineStep, string, string][] = [
   ["ingest", "Ingestion", "téléchargement des textes ouverts, extraction, découpage, index de recherche"],
   ["fiches", "Fiches", "une fiche par article, chaque affirmation vérifiée contre le texte (LLM gratuit Groq)"],
   ["synthesis", "Synthèse", "thèmes, points partagés, divergences, relus par un second modèle"],
+  ["trends", "Tendances", "part du sujet dans sa discipline par année, prévision, mots-clés (OpenAlex, sans LLM)"],
 ];
 
 export default function PipelinePage({ sessionId }: { sessionId: string }) {
-  const [steps, setSteps] = useState<PipelineStep[]>(["ingest", "fiches", "synthesis"]);
+  const [steps, setSteps] = useState<PipelineStep[]>(["ingest", "fiches", "synthesis", "trends"]);
   const [ingestLimit, setIngestLimit] = useState(40);
   const [fichesLimit, setFichesLimit] = useState(20);
   const [job, setJob] = useState<Job | null>(null);

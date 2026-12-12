@@ -49,14 +49,14 @@ class SessionRequest(BaseModel):
     max_cost_usd: float | None = Field(None, ge=0, le=0.5)
 
 
-Step = Literal["ingest", "fiches", "synthesis"]
-STEP_ORDER: tuple[Step, ...] = ("ingest", "fiches", "synthesis")
+Step = Literal["ingest", "fiches", "synthesis", "trends"]
+STEP_ORDER: tuple[Step, ...] = ("ingest", "fiches", "synthesis", "trends")
 STEP_LABELS = {"ingest": "téléchargement, extraction et indexation", "fiches": "fiches scientifiques",
-               "synthesis": "synthèse"}
+               "synthesis": "synthèse", "trends": "tendances et mots-clés"}
 
 
 class PipelineRequest(BaseModel):
-    steps: list[Step] = Field(min_length=1, max_length=3)
+    steps: list[Step] = Field(min_length=1, max_length=4)
     ingest_limit: int = Field(40, ge=1, le=MAX_RESULTS_API)  # articles téléchargés, par rang
     fiches_limit: int = Field(20, ge=1, le=20)                # fiches générées (quotas LLM gratuits)
 
@@ -222,12 +222,39 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
                 "synthesis": ["synthesis", "--session", session_id, "--fiches", PROMPT_VERSION,
                               "--topic", str(profile_path)]}
 
+        session = store.session(session_id)
+        trends_dir = settings.sciforecast_data_dir / "trends" / session_id
+
+        def run_trends():
+            """Profil déduit d'OpenAlex (discipline de référence, exclusions), puis séries et mots-clés."""
+            from ..topics import infer_profile
+
+            try:
+                with make_client() as client:
+                    profile = infer_profile(client, session)
+            except Exception as exc:  # noqa: BLE001 - rapporté dans le job
+                return 1, f"profil de sujet impossible : {type(exc).__name__} : {str(exc)[:200]}"
+            trends_dir.mkdir(parents=True, exist_ok=True)
+            path = trends_dir / "profile.json"
+            path.write_text(profile.model_dump_json(indent=1), encoding="utf-8")
+            errors = ""
+            for cmd in ("trends", "keywords"):
+                res = run_step([cmd, "--topic", str(path), "--out-dir", str(trends_dir)])
+                code, err = res if isinstance(res, tuple) else (res, "")
+                errors += err
+                if code != 0:
+                    return code, errors
+            return 0, errors
+
         def work(control):
             for n, step in enumerate(steps, start=1):
                 if control():
                     return "cancelled", [f"annulé avant l'étape {step}"]
                 control.progress(f"{n}/{len(steps)} {STEP_LABELS[step]} : en cours")
-                res = run_step(argv[step])
+                try:
+                    res = run_trends() if step == "trends" else run_step(argv[step])
+                except Exception as exc:  # noqa: BLE001 - échec d'une étape : rapporté, le serveur continue
+                    res = (1, f"{type(exc).__name__} : {str(exc)[:200]}")
                 code, err = res if isinstance(res, tuple) else (res, "")
                 if code != 0:
                     control.progress(f"{n}/{len(steps)} {STEP_LABELS[step]} : échec")
@@ -300,12 +327,17 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
     @app.get("/sessions/{session_id}/forecasts", dependencies=protected)
     def forecasts(session_id: str) -> dict:
         session = store.session(session_id)
-        t = store.trends()
+        t = store.trends(session_id)
+        profile = store.trend_profile(session_id)
         return {"session_query": session["filters"]["query"], "trend_query": t["series"]["query"],
                 "same_query": session["filters"]["query"] == t["series"]["query"],
+                "topic_label": profile["domain_fr"], "reference_label": profile["reference_label"],
+                "reference_subfield": profile["reference_subfield"],
+                "inferred_profile": profile["slug"] != "xai",
                 "chosen_model": t["chosen_model"], "chosen_reason": t["chosen_reason"], "scores": t["scores"],
                 "forecast": t["forecast"], "baseline_forecast": t["baseline_forecast"],
-                "series": t["series"]["points"], "notes": t["series"]["notes"], "keywords": store.keywords()}
+                "series": t["series"]["points"], "notes": t["series"]["notes"],
+                "keywords": store.keywords(session_id)}
 
     @app.get("/sessions/{session_id}/report", dependencies=protected)
     def report(session_id: str) -> dict:

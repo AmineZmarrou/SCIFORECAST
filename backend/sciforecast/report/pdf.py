@@ -81,9 +81,12 @@ def load_inputs(data_dir: Path, session_id: str, fiches_version: str) -> dict:
     fiches_dir = data_dir / "fiches" / session_id / fiches_version
     fiches = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(fiches_dir.glob("*.json"))] \
         if fiches_dir.is_dir() else []
-    trends = _read(data_dir / "trends" / "trends.json")
+    own = data_dir / "trends" / session_id  # tendances propres à la session (étape « Tendances » de l'API)
+    trends_dir = own if (own / "trends.json").is_file() else data_dir / "trends"
+    trends = _read(trends_dir / "trends.json")
     if trends and trends.get("series", {}).get("query") != session["filters"]["query"]:
         trends = {**trends, "_other_query": True}
+    profile = _read(trends_dir / "profile.json")
     return {
         "session": session,
         "papers": _read(corpus / "papers.json") or [],
@@ -93,9 +96,11 @@ def load_inputs(data_dir: Path, session_id: str, fiches_version: str) -> dict:
         "synthesis": _read(data_dir / "synthesis" / session_id / "synthesis.json"),
         "coverage": _read(data_dir / "synthesis" / session_id / "coverage.json"),
         "trends": trends,
-        "keywords": _read(data_dir / "trends" / "keywords.json"),
+        "keywords": _read(trends_dir / "keywords.json"),
+        "trend_profile": profile,
         "verification": _read(data_dir / "verification" / session_id / "verification.json"),
-        "scenarios": _read(data_dir / "trends" / "scenarios.json"),
+        # scénarios écrits à la main pour le pilote : seulement avec les tendances du pilote
+        "scenarios": _read(data_dir / "trends" / "scenarios.json") if trends_dir != own else None,
     }
 
 
@@ -227,8 +232,12 @@ def _trends(d: dict) -> str:
         return out + "<p class='status'>Les tendances n'ont pas encore été calculées.</p>"
     if t.get("_other_query"):
         out += f"<p class='status'>Attention : tendances calculées pour une autre requête ({e(t['series']['query'])}).</p>"
-    pts = [p for p in t["series"]["points"] if p.get("share") is not None and p["year"] >= 2017]
-    out += ("<p>Indicateur : part des travaux du sujet dans la sous-discipline de référence (normalisation de la "
+    start = (d["session"].get("filters") or {}).get("year_start") or 2017
+    pts = [p for p in t["series"]["points"] if p.get("share") is not None and p["year"] >= start]
+    prof = d.get("trend_profile")
+    ref = (f"« {e(prof['reference_label'])} » (sous-discipline OpenAlex {e(prof['reference_subfield'])}, la plus "
+           "fréquente parmi les travaux de la requête, choisie automatiquement)") if prof else "de référence"
+    out += (f"<p>Indicateur : part des travaux du sujet dans la sous-discipline {ref} (normalisation de la "
             "couverture de la source). Il mesure l'activité de publication, ni l'adoption ni une causalité.</p>"
             "<table><tr><th>Année</th><th>Travaux du sujet</th><th>Part</th><th>Remarque</th></tr>")
     for p in pts:
@@ -256,7 +265,8 @@ def _scenarios_and_limits(d: dict) -> str:
     out = "<h2>5. Scénarios et hypothèses</h2>"
     sc = d.get("scenarios")
     if not sc or (d["trends"] or {}).get("_other_query"):
-        out += "<p class='status'>Scénarios non produits pour cette requête (python -m sciforecast.cli scenarios).</p>"
+        out += ("<p class='status'>Scénarios non produits pour ce sujet : leurs hypothèses et leurs preuves sont "
+                "rédigées à la main, et seul le sujet pilote en a.</p>")
     else:
         fmt = lambda v: "—" if v is None else f"{v * 100:.2f} %"  # noqa: E731
         out += (f"<p class='status'>Établis le {e(sc['made_on'])} ; hypothèses rédigées par l'assistant, non "

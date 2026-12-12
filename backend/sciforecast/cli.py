@@ -6,6 +6,7 @@ Exemples :
 """
 
 import argparse
+from pathlib import Path
 import json
 from collections import Counter
 import logging
@@ -73,6 +74,8 @@ def _parser() -> argparse.ArgumentParser:
     topic_help = "profil de sujet : « xai » (défaut) ou chemin d'un JSON (voir sciforecast/topics.py)"
     for p_ in (y, tr, kw):
         p_.add_argument("--topic", default=None, help=topic_help)
+    for p_ in (tr, kw):
+        p_.add_argument("--out-dir", default=None, help="dossier de sortie (défaut : data/trends)")
 
     r = sub.add_parser("repair", help="Passe de complétude : réécrire les affirmations rejetées réparables")
     r.add_argument("--session", default=PILOT_SESSION_ID)
@@ -606,7 +609,7 @@ def _trends(args: argparse.Namespace, settings: Settings) -> int:
     fc = forecast(years_m, shares_m, chosen, args.horizon, interval_cutoffs=cutoffs)
     base_fc = forecast(years_m, shares_m, BASELINE, args.horizon, interval_cutoffs=cutoffs)
 
-    out = settings.sciforecast_data_dir / "trends"
+    out = Path(args.out_dir) if getattr(args, "out_dir", None) else settings.sciforecast_data_dir / "trends"
     out.mkdir(parents=True, exist_ok=True)
     report = {
         "series": series.model_dump(mode="json"), "model_years": [years_m[0], years_m[-1]], "cutoffs": cutoffs,
@@ -669,7 +672,7 @@ def _keywords(args: argparse.Namespace, settings: Settings) -> int:
                     ratio = f"x{v:.2f}" if v else ("nouveau" if attr else f"{t.expected_start:.1f} attendus au départ")
                     shares = " -> ".join("—" if s is None else f"{s:.1%}" for s in t.shares.values())
                     print(f"    {t.label[:42]:<42} {shares}  {ratio}  [{t.status}]  n={t.end_count}")
-    out = settings.sciforecast_data_dir / "trends"
+    out = Path(args.out_dir) if getattr(args, "out_dir", None) else settings.sciforecast_data_dir / "trends"
     out.mkdir(parents=True, exist_ok=True)
     (out / "keywords.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
     return 0

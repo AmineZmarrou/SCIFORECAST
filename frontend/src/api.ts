@@ -50,7 +50,7 @@ export interface Job {
   id: string; kind: string; status: string; session_id: string | null; created_at: string;
   finished_at: string | null; errors: string[]; cancel_requested: boolean; progress?: string[];
 }
-export type PipelineStep = "ingest" | "fiches" | "synthesis";
+export type PipelineStep = "ingest" | "fiches" | "synthesis" | "trends";
 export interface Paper {
   rank: number; openalex_id: string; doi: string | null; title: string; publication_year: number;
   authors?: string[]; venue: string | null; access_status: string; license: string | null;
@@ -96,6 +96,7 @@ export interface ModelScore { model: string; n: number; mae: number; mape: numbe
 export interface KeywordTrend { label: string; shares: Record<string, number | null>; status: string; end_count: number | null; growth: number | null; decline: number | null }
 export interface ForecastsResponse {
   session_query: string; trend_query: string; same_query: boolean; chosen_model: string; chosen_reason: string;
+  topic_label: string; reference_label: string; reference_subfield: string; inferred_profile: boolean;
   scores: ModelScore[]; forecast: ForecastPoint[]; baseline_forecast: ForecastPoint[]; series: YearPoint[];
   notes: string[];
   keywords: Record<string, { emerging: KeywordTrend[]; declining: KeywordTrend[] }> | null;

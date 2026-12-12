@@ -67,6 +67,53 @@ XAI = TopicProfile(
 
 BUILTIN = {XAI.slug: XAI}
 
+_PHRASE_RE = re.compile(r'"([^"]+)"|([^\s"()]+)')
+_OPERATORS = {"and", "or", "not"}
+
+
+def query_terms(query: str) -> list[str]:
+    """Expressions et mots d'une requête booléenne OpenAlex, sans les opérateurs."""
+    out = []
+    for quoted, word in _PHRASE_RE.findall(query):
+        term = (quoted or word).strip().lower()
+        if term and term not in _OPERATORS and len(term) >= 3:
+            out.append(term)
+    return list(dict.fromkeys(out))
+
+
+def _slug(term: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", term.lower()).strip("-")
+
+
+def infer_profile(client, session: dict) -> TopicProfile:
+    """Profil d'une session lancée depuis l'API, déduit d'OpenAlex (déterministe, sans LLM) :
+    - discipline de référence : sous-discipline la plus fréquente parmi les travaux de la requête ;
+    - mots-clés exclus : ceux qui reformulent la requête (mêmes termes) ;
+    - sujets exclus : sujets OpenAlex dont le nom contient un terme de la requête.
+    Ces choix sont enregistrés avec le profil et rapportés dans les tendances."""
+    from .trends.series import BASE_FILTER
+
+    f = session["filters"]
+    query = f["query"]
+    base = f"title_and_abstract.search:{query},{BASE_FILTER},publication_year:{f['year_start']}-{f['year_end']}"
+    sub = client._get("/works", {"filter": base, "group_by": "primary_topic.subfield.id"}).get("group_by") or []
+    sub = [g for g in sub if str(g.get("key") or "").rstrip("/").rsplit("/", 1)[-1].isdigit()]
+    if not sub:
+        raise ValueError("aucune sous-discipline trouvée pour cette requête : tendances impossibles")
+    top = max(sub, key=lambda g: int(g["count"]))
+    topics = client._get("/works", {"filter": base, "group_by": "primary_topic.id"}).get("group_by") or []
+    terms = query_terms(query)
+    excluded_topics = [str(g["key"]).rstrip("/").rsplit("/", 1)[-1] for g in topics
+                       if any(t in str(g.get("key_display_name") or "").lower() for t in terms)]
+    domain = re.sub(r"\s+", " ", query.replace('"', "")).strip()[:80]
+    return TopicProfile(
+        slug="s-" + session["id"].lower(), query=query, domain_en=domain if len(domain) >= 2 else "the topic",
+        domain_fr=domain if len(domain) >= 2 else "le sujet",
+        reference_subfield=str(top["key"]).rstrip("/").rsplit("/", 1)[-1],
+        reference_label=str(top.get("key_display_name") or "sous-discipline de référence")[:80],
+        excluded_keywords=[_slug(t) for t in terms],
+        excluded_topics=[t for t in excluded_topics if _TOPIC.match(t)])
+
 
 def load_profile(name_or_path: str | None) -> TopicProfile:
     """Profil intégré (« xai ») ou fichier JSON. Sans argument : le pilote."""
