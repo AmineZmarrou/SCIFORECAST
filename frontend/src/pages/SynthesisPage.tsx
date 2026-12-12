@@ -48,6 +48,7 @@ function Theme({ t, n }: { t: ThemeSynthesis; n: number }) {
       <Sentences title="Points partagés" items={t.shared_points} showPapers />
       {t.relations.length > 0 && (<><h4>Divergences et nuances</h4>{t.relations.map((r, i) => <RelationCard key={i} r={r} />)}</>)}
       <Sentences title="Lacunes" items={t.gaps} />
+      <Sentences title="Autres apports d'articles" items={t.contributions ?? []} />
     </article>
   );
 }

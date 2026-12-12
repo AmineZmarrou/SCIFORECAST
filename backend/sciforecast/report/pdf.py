@@ -34,7 +34,8 @@ VALIDATION = {
     "fiche-v4": "validée par audit humain (T02 : 38/40, 95 %)",
     "fiche-v5": "validée : fiche-v4 (T02 95 %) complétée, audit de contrôle des affirmations ajoutées 20/20",
     "synthesis-v1": "non validée (run 1 : base de référence, T03 non atteint)",
-    "synthesis-v2": "non validée : T03 non atteint (couverture 14/20), contrôles humains en cours",
+    "synthesis-v2": "non validée : T03 non atteint (couverture 14/20)",
+    "synthesis-v3": "non validée : contrôles humains 2 et 3 en attente",
 }
 
 CSS = """
@@ -181,7 +182,8 @@ def _synthesis(d: dict) -> str:
         th = t["theme"]
         out += (f"<h3>3.{i} {e(th['label'])}</h3><p class='muted'>{e(th.get('definition'))} — {e(t.get('n_papers'))} "
                 f"articles ; {e(', '.join(f'{v} {KIND.get(k, k)}' for k, v in (t.get('evidence') or {}).items()))}</p>")
-        for key, label in (("summary", "Synthèse"), ("shared_points", "Points partagés"), ("gaps", "Lacunes")):
+        for key, label in (("summary", "Synthèse"), ("shared_points", "Points partagés"), ("gaps", "Lacunes"),
+                           ("contributions", "Autres apports d'articles")):
             if t.get(key):
                 out += f"<p><b>{label}</b></p><ul>" + "".join(
                     f"<li>{e(x['text'])} <span class='ref'>[{e(', '.join(x['claim_ids']))}]</span></li>" for x in t[key]) + "</ul>"

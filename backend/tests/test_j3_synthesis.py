@@ -132,7 +132,10 @@ CLAIMS = [rec("W1#01", "There is a trade-off between accuracy and interpretabili
           rec("W7#01", "Explanations always increase trust.", kind="opinion")]
 
 
-def run_pipeline():
+NO_REASSIGN = {"assignments": [{"claim_id": "W6#01", "theme_id": "none"}, {"claim_id": "W7#01", "theme_id": "none"}]}
+
+
+def run_pipeline(reassign=NO_REASSIGN, extra_writer=(), extra_critic=()):
     calls = []
     writer = llm("w", [
         {"themes": [{"id": "T1", "label": "Accuracy vs interpretability", "definition": "d"},
@@ -143,6 +146,7 @@ def run_pipeline():
                          {"claim_id": "W3#01", "theme_id": "T2"}, {"claim_id": "W4#01", "theme_id": "T2"},
                          {"claim_id": "W5#01", "theme_id": "T2"}, {"claim_id": "W6#01", "theme_id": "T3"},
                          {"claim_id": "W7#01", "theme_id": "none"}]},
+        reassign,
         {"summary": [{"text": "W1 reports a trade-off; W2 reports accurate prototypes.", "claim_ids": ["W1#01", "W2#01"]},
                      {"text": "There is a consensus on X.", "claim_ids": ["W1#01"]}],
          "shared_points": [{"text": "Only one paper.", "claim_ids": ["W1#01"]}],
@@ -156,6 +160,7 @@ def run_pipeline():
         {"relations": [{"kind": "contradiction", "topic": "Trust", "side_a": ["W7#01"], "side_b": ["W3#01"],
                         "explanation": "e", "conditions": "c"},
                        {"kind": "nuance", "topic": "bad", "side_a": ["W5#01"], "side_b": ["W1#01"]}]},
+        *extra_writer,
     ], calls)
     critic = llm("c", [
         {"verdicts": [{"id": 1, "verdict": "contradiction", "reason": "cannot both hold"},
@@ -165,13 +170,17 @@ def run_pipeline():
         {"verdicts": [{"id": 1, "verdict": "supported"}, {"id": 2, "verdict": "supported"},
                       {"id": 3, "verdict": "partial", "reason": "opinion presented as measurement"},
                       {"id": 4, "verdict": "supported"}]},
+        *extra_critic,
     ], calls)
     return build_synthesis("S", "fiche-v5", CLAIMS, {}, writer, critic), calls
 
 
 def test_build_synthesis_end_to_end():
     s, calls = run_pipeline()
-    assert [m for m, _ in calls] == ["w", "w", "w", "w", "w", "c", "c"]
+    # thèmes, affectation, seconde affectation (W6, W7 hors thèmes), 2 analyses, tensions ; aucun apport à écrire
+    assert [m for m, _ in calls] == ["w", "w", "w", "w", "w", "w", "c", "c"]
+    assert "W6#01" in calls[2][1]["messages"][1]["content"] and "W1#01" not in calls[2][1]["messages"][1]["content"]
+    assert s.version == "synthesis-v3"
     assert [t.theme.label for t in s.themes] == ["Accuracy vs interpretability", "Evaluation"]  # T3 : 1 article
     t1, t2 = s.themes
     assert t1.theme.secondary_claim_ids == ["W2#01"] and t1.n_papers == 2  # second thème justifié
@@ -204,6 +213,41 @@ def test_coverage_trace_and_rendering():
     assert "Contradiction : Is the trade-off inevitable?" in md and "general claim vs specific model" in md
     assert "Tensions entre thèmes" in md and "trouvée entre thèmes" in md
     assert "articles cités sur 7" in md and "consensus on X" not in md
+
+
+def test_coverage_passes_reassign_and_contributions():
+    s, calls = run_pipeline(
+        reassign={"assignments": [{"claim_id": "W6#01", "theme_id": "T2"}, {"claim_id": "W7#01", "theme_id": "T9"}]},
+        extra_writer=[{"contributions": [
+            {"text": "W6 and W1 agree.", "claim_ids": ["W6#01", "W1#01"]},          # hors de l'article : rejetée
+            {"text": "W6 reports an isolated claim.", "claim_ids": ["W6#01"]},
+            {"text": "W6 also reports more.", "claim_ids": ["W6#01"]},              # au-delà de 2 : ignorée
+        ]}],
+        extra_critic=[{"verdicts": [{"id": 1, "verdict": "supported"}]}])
+    t2 = s.themes[1]
+    assert "W6#01" in t2.theme.claim_ids and "W6#01" not in s.unassigned_claim_ids   # thème inconnu T9 ignoré
+    assert "W7#01" in s.unassigned_claim_ids
+    assert [x.text for x in t2.contributions] == ["W6 reports an isolated claim."]
+    assert t2.contributions[0].check == "supported"
+    reasons = " | ".join(r.reason for r in t2.rejected if r.item.get("section") == "contributions")
+    assert "hors du thème" in reasons and "also reports more" not in json.dumps([r.item for r in t2.rejected])
+    # l'apport n'est demandé que pour l'article non cité, avec ses seules affirmations
+    assert [m for m, _ in calls] == ["w"] * 6 + ["c", "c", "w", "c"]
+    contrib_call = calls[8][1]["messages"][1]["content"]
+    assert "Paper W6" in contrib_call and "W3#01" not in contrib_call
+    trace = {r["paper_id"]: r for r in coverage_trace(s, CLAIMS)}
+    assert trace["W6"]["status"] == "cité"
+    assert "Autres apports d'articles" in render_markdown(s, {c.claim_id: c for c in CLAIMS})
+
+
+def test_contribution_not_kept_unless_supported():
+    s, _ = run_pipeline(
+        reassign={"assignments": [{"claim_id": "W6#01", "theme_id": "T2"}]},
+        extra_writer=[{"contributions": [{"text": "W6 shows X.", "claim_ids": ["W6#01"]}]}],
+        extra_critic=[{"verdicts": [{"id": 1, "verdict": "partial", "reason": "too strong"}]}])
+    assert s.themes[1].contributions == []
+    assert any("too strong" in r.reason for r in s.themes[1].rejected)
+    assert {r["paper_id"]: r for r in coverage_trace(s, CLAIMS)}["W6"]["status"] == "non cité"
 
 
 def test_theme_without_results_is_flagged():

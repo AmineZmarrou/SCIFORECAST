@@ -22,8 +22,9 @@ by_id = {c.claim_id: c for c in load_claims(REPO_ROOT / "data" / "fiches" / PILO
 
 items = []
 for t in s["themes"]:
-    for key, label in (("summary", "synthèse"), ("shared_points", "point partagé"), ("gaps", "lacune")):
-        items += [(label, t["theme"]["label"], x) for x in t[key]]
+    for key, label in (("summary", "synthèse"), ("shared_points", "point partagé"), ("gaps", "lacune"),
+                       ("contributions", "apport d'article")):
+        items += [(label, t["theme"]["label"], x) for x in t.get(key) or []]
     items += [("relation", t["theme"]["label"], r) for r in t["relations"]]
 items += [("relation", "entre thèmes", r) for r in s.get("cross_relations") or []]
 

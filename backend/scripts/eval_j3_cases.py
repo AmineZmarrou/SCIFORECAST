@@ -25,7 +25,8 @@ s = json.loads(path.read_text(encoding="utf-8"))
 papers = lambda ids: {i.split("#")[0] for i in ids}  # noqa: E731
 
 relations = [r for t in s["themes"] for r in t["relations"]] + list(s.get("cross_relations") or [])
-sentences = [x for t in s["themes"] for key in ("summary", "shared_points", "gaps") for x in t[key]]
+sentences = [x for t in s["themes"] for key in ("summary", "shared_points", "gaps", "contributions")
+             for x in t.get(key) or []]
 shared = [x for t in s["themes"] for x in t["shared_points"]]
 
 

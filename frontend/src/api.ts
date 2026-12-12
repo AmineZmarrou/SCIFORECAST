@@ -79,6 +79,7 @@ export interface ThemeSynthesis {
   theme: { theme_id: string; label: string; definition: string; claim_ids: string[]; secondary_claim_ids: string[] };
   n_papers: number; evidence: Record<string, number>;
   summary: Sentence[]; shared_points: Sentence[]; relations: Relation[]; gaps: Sentence[];
+  contributions?: Sentence[]; // synthesis-v3
 }
 export interface CoverageRow { paper_id: string; claims: number; cited: number; status: string; reason: string }
 export interface SynthesisResponse {
