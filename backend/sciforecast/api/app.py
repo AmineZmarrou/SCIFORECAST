@@ -59,6 +59,26 @@ class PipelineRequest(BaseModel):
     fiches_limit: int = Field(20, ge=1, le=20)                # fiches générées (quotas LLM gratuits)
 
 
+def write_session_profile(data_dir, session: dict):
+    """Profil de sujet d'une session lancée depuis l'API : le domaine est la requête elle-même (sans
+    guillemets). Seuls les prompts de synthèse s'en servent ; les tendances restent celles du pilote."""
+    import json
+    import re
+
+    from ..topics import TopicProfile
+
+    query = session["filters"]["query"]
+    domain = re.sub(r"\s+", " ", query.replace('"', "")).strip()[:80]
+    domain = domain if len(domain) >= 2 else "the topic"
+    query = query if len(query.strip()) >= 2 else domain
+    profile = TopicProfile(slug="s-" + session["id"].lower(), query=query, domain_en=domain, domain_fr=domain,
+                           reference_subfield="1702")
+    path = data_dir / "topics" / f"{session['id']}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(profile.model_dump_json(indent=1), encoding="utf-8")
+    return path
+
+
 def default_step_runner(argv: list[str]) -> int:
     from ..cli import main as cli_main  # import tardif : évite une dépendance circulaire au démarrage
 
@@ -148,9 +168,12 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
         steps = [s for s in STEP_ORDER if s in req.steps]
         if {"fiches", "synthesis"} & set(steps) and (settings.llm_api_key is None or not settings.llm_critic_model):
             raise HTTPException(422, "fiches et synthèse demandent GROQ_API_KEY et un modèle relecteur dans .env")
+        # La synthèse décrit le sujet au LLM : profil tiré de la requête de la session, et non le pilote XAI.
+        profile_path = write_session_profile(settings.sciforecast_data_dir, store.session(session_id))
         argv = {"ingest": ["ingest", "--session", session_id, "--limit", str(req.ingest_limit)],
                 "fiches": ["fiches", "--session", session_id, "--limit", str(req.fiches_limit)],
-                "synthesis": ["synthesis", "--session", session_id, "--fiches", PROMPT_VERSION]}
+                "synthesis": ["synthesis", "--session", session_id, "--fiches", PROMPT_VERSION,
+                              "--topic", str(profile_path)]}
 
         def work(control):
             for n, step in enumerate(steps, start=1):

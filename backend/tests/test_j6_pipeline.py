@@ -50,8 +50,23 @@ def test_steps_run_in_canonical_order(data):
     assert [a[0] for a in calls] == ["ingest", "fiches", "synthesis"]
     assert calls[0] == ["ingest", "--session", SID, "--limit", "30"]
     assert calls[1] == ["fiches", "--session", SID, "--limit", "5"]
-    assert calls[2] == ["synthesis", "--session", SID, "--fiches", "fiche-v4"]
+    assert calls[2][:5] == ["synthesis", "--session", SID, "--fiches", "fiche-v4"] and calls[2][5] == "--topic"
     assert job["progress"][-1] == "3/3 synthèse : terminé"
+
+
+def test_synthesis_uses_the_session_topic(data):
+    from sciforecast.topics import load_profile
+    from sciforecast.synthesis.fusion import themes_prompt
+
+    write(data / "corpus" / SID / "session.json",
+          {"id": SID, "filters": {"query": '"Data & AI" OR "data science"'}, "status": "completed",
+           "started_at": "x", "stats": {"retained": 1}})
+    run, calls = recorder()
+    client(data, run).post(f"/sessions/{SID}/pipeline", json={"steps": ["synthesis"]})
+    profile = load_profile(calls[0][calls[0].index("--topic") + 1])
+    assert profile.domain_en == "Data & AI OR data science" and profile.query == '"Data & AI" OR "data science"'
+    prompt = themes_prompt(profile)
+    assert "Data & AI OR data science" in prompt and "explainable" not in prompt.lower()
 
 
 def test_failure_stops_the_chain(data):
