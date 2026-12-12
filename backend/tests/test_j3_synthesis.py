@@ -10,7 +10,8 @@ from sciforecast.llm.client import LLMClient
 from sciforecast.synthesis.claims import ClaimRecord
 from sciforecast.synthesis.cluster import average_linkage, cluster_claims, content_text, find_duplicates, normalize
 from sciforecast.synthesis.fusion import (
-    ANALYSE_PROMPT, SENTENCE_PROMPT, Synthesis, Theme, ThemeSynthesis, build_synthesis, check_relation,
+    ANALYSE_PROMPT, SENTENCE_PROMPT, Sentence, Synthesis, Theme, ThemeSynthesis, build_synthesis, check_relation,
+    check_sentences,
     check_sentence, consensus_violation, coverage_trace, render_markdown,
 )
 
@@ -135,7 +136,10 @@ CLAIMS = [rec("W1#01", "There is a trade-off between accuracy and interpretabili
 NO_REASSIGN = {"assignments": [{"claim_id": "W6#01", "theme_id": "none"}, {"claim_id": "W7#01", "theme_id": "none"}]}
 
 
-def run_pipeline(reassign=NO_REASSIGN, extra_writer=(), extra_critic=()):
+RELATION_TEXTS_OK = {"verdicts": [{"id": 1, "verdict": "supported"}, {"id": 2, "verdict": "supported"}]}
+
+
+def run_pipeline(reassign=NO_REASSIGN, extra_writer=(), extra_critic=(), relation_texts=RELATION_TEXTS_OK):
     calls = []
     writer = llm("w", [
         {"themes": [{"id": "T1", "label": "Accuracy vs interpretability", "definition": "d"},
@@ -170,6 +174,7 @@ def run_pipeline(reassign=NO_REASSIGN, extra_writer=(), extra_critic=()):
         {"verdicts": [{"id": 1, "verdict": "supported"}, {"id": 2, "verdict": "supported"},
                       {"id": 3, "verdict": "partial", "reason": "opinion presented as measurement"},
                       {"id": 4, "verdict": "supported"}]},
+        relation_texts,  # synthesis-v4 : explications des relations gardées (T1, puis entre thèmes)
         *extra_critic,
     ], calls)
     return build_synthesis("S", "fiche-v5", CLAIMS, {}, writer, critic), calls
@@ -178,9 +183,10 @@ def run_pipeline(reassign=NO_REASSIGN, extra_writer=(), extra_critic=()):
 def test_build_synthesis_end_to_end():
     s, calls = run_pipeline()
     # thèmes, affectation, seconde affectation (W6, W7 hors thèmes), 2 analyses, tensions ; aucun apport à écrire
-    assert [m for m, _ in calls] == ["w", "w", "w", "w", "w", "w", "c", "c"]
+    assert [m for m, _ in calls] == ["w", "w", "w", "w", "w", "w", "c", "c", "c"]
     assert "W6#01" in calls[2][1]["messages"][1]["content"] and "W1#01" not in calls[2][1]["messages"][1]["content"]
-    assert s.version == "synthesis-v3"
+    assert s.version == "synthesis-v4"
+    assert s.themes[0].relations[0].explanation_check == "supported"
     assert [t.theme.label for t in s.themes] == ["Accuracy vs interpretability", "Evaluation"]  # T3 : 1 article
     t1, t2 = s.themes
     assert t1.theme.secondary_claim_ids == ["W2#01"] and t1.n_papers == 2  # second thème justifié
@@ -232,22 +238,63 @@ def test_coverage_passes_reassign_and_contributions():
     reasons = " | ".join(r.reason for r in t2.rejected if r.item.get("section") == "contributions")
     assert "hors du thème" in reasons and "also reports more" not in json.dumps([r.item for r in t2.rejected])
     # l'apport n'est demandé que pour l'article non cité, avec ses seules affirmations
-    assert [m for m, _ in calls] == ["w"] * 6 + ["c", "c", "w", "c"]
-    contrib_call = calls[8][1]["messages"][1]["content"]
+    assert [m for m, _ in calls] == ["w"] * 6 + ["c", "c", "c", "w", "c"]
+    contrib_call = calls[9][1]["messages"][1]["content"]
     assert "Paper W6" in contrib_call and "W3#01" not in contrib_call
     trace = {r["paper_id"]: r for r in coverage_trace(s, CLAIMS)}
     assert trace["W6"]["status"] == "cité"
     assert "Autres apports d'articles" in render_markdown(s, {c.claim_id: c for c in CLAIMS})
 
 
-def test_contribution_not_kept_unless_supported():
+def test_contribution_rewritten_once_then_dropped():
+    s, calls = run_pipeline(
+        reassign={"assignments": [{"claim_id": "W6#01", "theme_id": "T2"}]},
+        extra_writer=[{"contributions": [{"text": "W6 shows X.", "claim_ids": ["W6#01"]}]},
+                      {"contributions": [{"text": "W6 proves X.", "claim_ids": ["W6#01"]}]}],
+        extra_critic=[{"verdicts": [{"id": 1, "verdict": "partial", "reason": "too strong"}]},
+                      {"verdicts": [{"id": 1, "verdict": "partial", "reason": "still too strong"}]}])
+    assert [m for m, _ in calls][-4:] == ["w", "c", "w", "c"]  # une seule réécriture
+    retry = calls[-2][1]["messages"][1]["content"]
+    assert "W6 shows X." in retry and "too strong" in retry
+    assert s.themes[1].contributions == []
+    assert any("still too strong" in r.reason for r in s.themes[1].rejected)
+    assert {r["paper_id"]: r for r in coverage_trace(s, CLAIMS)}["W6"]["status"] == "non cité"
+
+
+def test_contribution_rewrite_can_be_kept():
     s, _ = run_pipeline(
         reassign={"assignments": [{"claim_id": "W6#01", "theme_id": "T2"}]},
-        extra_writer=[{"contributions": [{"text": "W6 shows X.", "claim_ids": ["W6#01"]}]}],
-        extra_critic=[{"verdicts": [{"id": 1, "verdict": "partial", "reason": "too strong"}]}])
-    assert s.themes[1].contributions == []
-    assert any("too strong" in r.reason for r in s.themes[1].rejected)
-    assert {r["paper_id"]: r for r in coverage_trace(s, CLAIMS)}["W6"]["status"] == "non cité"
+        extra_writer=[{"contributions": [{"text": "W6 shows X.", "claim_ids": ["W6#01"]}]},
+                      {"contributions": [{"text": "W6 reports X.", "claim_ids": ["W6#01"]}]}],
+        extra_critic=[{"verdicts": [{"id": 1, "verdict": "partial", "reason": "too strong"}]},
+                      {"verdicts": [{"id": 1, "verdict": "supported"}]}])
+    assert [x.text for x in s.themes[1].contributions] == ["W6 reports X."]
+
+
+def test_relation_with_unfaithful_explanation_is_dropped():
+    s, _ = run_pipeline(relation_texts={"verdicts": [{"id": 1, "verdict": "partial", "reason": "adds a trade-off"},
+                                                     {"id": 2, "verdict": "supported"}]})
+    assert s.themes[0].relations == []
+    assert any("adds a trade-off" in r.reason for r in s.themes[0].rejected)
+    assert [r.topic for r in s.cross_relations] == ["Trust"]
+    # W1 et W2 restent cités par la phrase de synthèse de T1
+    assert {r["paper_id"]: r for r in coverage_trace(s, CLAIMS)}["W2"]["status"] == "cité"
+
+
+def test_second_reviewer_must_also_accept():
+    calls = []
+    by_id = {c.claim_id: c for c in CLAIMS}
+    first = llm("c", [{"verdicts": [{"id": 1, "verdict": "supported"}, {"id": 2, "verdict": "supported"},
+                                    {"id": 3, "verdict": "partial", "reason": "first says no"}]}], calls)
+    second = llm("w", [{"verdicts": [{"id": 1, "verdict": "supported"},
+                                     {"id": 2, "verdict": "partial", "reason": "adds a consequence"}]}], calls)
+    sents = [Sentence(text=t, claim_ids=["W1#01"]) for t in ("a", "b", "c")]
+    check_sentences(sents, by_id, first, second)
+    assert [s.check for s in sents] == ["supported", "partial", "partial"]
+    assert "second relecteur" in sents[1].check_note and "adds a consequence" in sents[1].check_note
+    assert sents[2].check_note == "first says no"
+    # le second relecteur ne voit que les phrases acceptées par le premier
+    assert '"c"' not in json.dumps(calls[1][1]) and [m for m, _ in calls] == ["c", "w"]
 
 
 def test_theme_without_results_is_flagged():
