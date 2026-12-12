@@ -17,7 +17,16 @@ RELEVES = [
     ("nuance", "W3123487819#02", "W4399433746#02"),
     ("nuance", "W4399433746#02", "W3036453007#01"),
 ]
+RELEVES_RUN4 = [  # docs/J3_controle3_releves_run4.md (échantillon graine 67)
+    ("accord", "W2995523160#03", "W3123487819#04"),
+    ("accord", "W3036453007#09", "W3123487819#04"),
+    ("nuance", "W4379382625#11", "W4385059984#07"),
+    ("nuance", "W4379382625#09", "W4400135851#06"),
+    ("nuance", "W4220941667#03", "W4399433746#05"),
+]
 run = sys.argv[1] if len(sys.argv) > 1 else "run3"
+if run == "run4":
+    RELEVES = RELEVES_RUN4
 s = json.loads((REPO_ROOT / "data" / "synthesis" / PILOT_SESSION_ID / run / "synthesis.json").read_text("utf-8"))
 paper = lambda i: i.split("#")[0]  # noqa: E731
 sentences = [x["claim_ids"] for t in s["themes"] for k in ("summary", "shared_points", "gaps", "contributions")

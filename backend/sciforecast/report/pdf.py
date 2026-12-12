@@ -37,8 +37,8 @@ VALIDATION = {
     "synthesis-v2": "non validée : T03 non atteint (couverture 14/20)",
     "synthesis-v3": ("non validée : T03 non atteint (run 3 : 19/20 articles cités ; fidélité 12/20, seuil 18 ; "
                      "omissions 3 relations sur 5 ; relecture assistée par IA, non aveugle)"),
-    "synthesis-v4": ("non validée : run 4 (20/20 articles cités, aucune divergence conservée), "
-                     "contrôles humains 2 et 3 en attente"),
+    "synthesis-v4": ("non validée : T03 non atteint (run 4 final : 20/20 articles cités, fidélité 16/20 pour un "
+                     "seuil de 18, aucune divergence conservée ; relecture par IA)"),
 }
 
 CSS = """

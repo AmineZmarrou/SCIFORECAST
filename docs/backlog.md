@@ -16,7 +16,7 @@ Statuts : À faire, En cours, Fait (code + tests), Validé (démontré au jalon)
 | F07 | Index des fragments, recherche hybride | P0 | J2 | Fait | Qdrant local, bge-small + BM25, fusion RRF ; 4 909 fragments |
 | F08 | Fiche structurée par LLM, « non disponible » si absent | P0 | J2 | Fait | 20 fiches, Groq gpt-oss-120b |
 | F09 | Citations des passages ; résultat / opinion / prédiction séparés | P0 | J2 | Validé | T02 atteint : 95 % (fiche-v4, audit humain) ; types justes 65 %, à améliorer |
-| F10 | Thèmes avec sources, divergences, comparabilité | P0 | J3 | À faire | |
+| F10 | Thèmes avec sources, divergences, comparabilité | P0 | J3 | Partiel | Thèmes sourcés oui ; divergences non fiables (docs/J3_rapport.md) |
 | F11 | Liens entre concepts typés et sourcés | P1 | J3 | À faire | |
 | F12 | Majorité d'articles ≠ consensus | P0 | J3 | À faire | |
 | F13 | Indicateurs temporels normalisés, années incomplètes signalées | P0 | J4 | À faire | |
