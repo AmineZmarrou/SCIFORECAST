@@ -1,6 +1,6 @@
 # Rapport du jalon J4 : tendances et prévision (partie quantitative)
 
-Date : 2026-12-11. Statut : **partie quantitative (F13, F14) faite ; scénarios (F15) en attente de la validation de J3** (ils s'appuient sur la synthèse). T04 n'est donc pas encore évaluable.
+Date : 2026-12-11, mise à jour le 2026-12-12. Statut : **partie quantitative (F13, F14) faite ; scénarios (F15) produits (section 7)**, avec des hypothèses à relire par une personne. T04 est atteint sur la forme (voir section 7).
 
 Commande : `python -m sciforecast.cli trends` (4 requêtes OpenAlex groupées, coût 0,0022 $ sur le quota gratuit). Sortie : `data/trends/trends.json`.
 
@@ -98,6 +98,33 @@ Les indicateurs de réseaux de citations et de collaboration (F13) ne sont pas e
 
 ## 6. Reste à faire pour J4
 
-1. Scénarios optimiste, central et pessimiste (F15), datés et réfutables, à partir de la synthèse J3 validée et de cette prévision, avec hypothèses, preuves, indicateurs observables et sans probabilité numérique.
+1. Relecture humaine des hypothèses des scénarios (section 7).
 2. Indicateurs F13 complémentaires : réseaux de citations et de collaboration (sous-thèmes et mots-clés : faits, section 4).
-3. Critère T04 : comptages reproductibles (fait), au moins trois scénarios avec hypothèses, preuves et indicateurs, pas de probabilité non justifiée.
+
+## 7. Scénarios (F15)
+
+Commande : `python -m sciforecast.cli scenarios`. Code : `backend/sciforecast/trends/scenarios.py`. Sortie : `data/trends/scenarios.json`, reprise dans le rapport PDF (section 5). Établis le 2026-12-12.
+
+**Construction.** Les trois scénarios sont définis par le rythme de croissance annuel de la part après 2025 (2,64 %). Leurs bandes ne se chevauchent pas et couvrent toutes les valeurs : une mesure future confirme un seul scénario et réfute les deux autres. Aucune probabilité n'est attribuée.
+
+| Scénario | Croissance annuelle de la part | Part 2026 | Part 2027 | Modèles de J4 dans la bande (2027) |
+|---|---|---|---|---|
+| Haut : le rythme récent continue | ≥ ×1,27 | > 3,36 % | > 4,26 % | log_linear (6,0 %), holt_damped (5,2 %) |
+| Central : la croissance ralentit | entre ×1,0 et ×1,27 | ]2,64 % ; 3,36 %] | ]2,64 % ; 4,26 %] | drift (3,4 %) |
+| Bas : la part stagne ou recule | ≤ ×1,0 | ≤ 2,64 % | ≤ 2,64 % | naive (2,6 %) |
+
+Le seuil ×1,27 est la plus faible croissance annuelle observée depuis 2022 (×1,38, ×1,27, ×1,29, ×1,48). Il a été choisi d'après l'historique, avant toute mesure future.
+
+**Vérification.** La part 2026 sera vérifiée le 2027-07-01, la part 2027 le 2028-07-01, en relançant `trends` puis `scenarios`. Une part provisoire de 2026 (2,18 % à ce jour) n'est pas probante : l'année est en cours d'indexation.
+
+**Hypothèses et preuves.** Chaque scénario a 3 hypothèses, au moins 4 preuves et 2 indicateurs observables. Les preuves sont des affirmations des fiches validées (fiche-v5), dont le code vérifie l'existence, et des mesures de J4 et J5. La synthèse de J3 n'est pas utilisée : elle n'est pas validée. Le détail est dans le rapport PDF.
+
+**Lecture.**
+- Le modèle retenu en J4 (holt_damped) place 2027 dans le scénario haut. Le meilleur modèle aux tests de J5 (drift) le place dans le central. Les deux modèles ne sont donc pas d'accord.
+- Aux tests de J5, toutes les méthodes sauf log_linear et holt_damped ont sous-estimé la croissance : c'est un argument pour le scénario haut, à lire avec la rupture de couverture de 2025.
+
+**Critère T04.**
+- Comptages reproductibles : oui (J4, sections 1 à 4).
+- Au moins 3 scénarios avec hypothèses, preuves et indicateurs : oui.
+- Pas de probabilité non justifiée : oui (aucune probabilité ; le code refuse les formulations de probabilité).
+- Réserve : les hypothèses ont été rédigées par l'assistant et n'ont pas été relues par une personne. Une preuve qui est une opinion ou une prévision d'auteurs est marquée comme telle.

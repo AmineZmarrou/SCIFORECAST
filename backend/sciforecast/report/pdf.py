@@ -95,6 +95,7 @@ def load_inputs(data_dir: Path, session_id: str, fiches_version: str) -> dict:
         "trends": trends,
         "keywords": _read(data_dir / "trends" / "keywords.json"),
         "verification": _read(data_dir / "verification" / session_id / "verification.json"),
+        "scenarios": _read(data_dir / "trends" / "scenarios.json"),
     }
 
 
@@ -252,8 +253,27 @@ def _trends(d: dict) -> str:
 
 
 def _scenarios_and_limits(d: dict) -> str:
-    out = ("<h2>5. Scénarios et hypothèses</h2><p class='status'>Non produits à ce stade : les scénarios (F15) "
-           "s'appuieront sur la synthèse une fois validée (critère T03).</p>")
+    out = "<h2>5. Scénarios et hypothèses</h2>"
+    sc = d.get("scenarios")
+    if not sc or (d["trends"] or {}).get("_other_query"):
+        out += "<p class='status'>Scénarios non produits pour cette requête (python -m sciforecast.cli scenarios).</p>"
+    else:
+        fmt = lambda v: "—" if v is None else f"{v * 100:.2f} %"  # noqa: E731
+        out += (f"<p class='status'>Établis le {e(sc['made_on'])} ; hypothèses rédigées par l'assistant, non "
+                "relues par une personne. Preuves : affirmations des fiches validées et mesures de J4/J5 ; la "
+                "synthèse, non validée, n'est pas utilisée.</p>"
+                f"<p>Base : part {e(sc['base_year'])} = {fmt(sc['base_share'])}. Les bandes ne se chevauchent pas : "
+                "chaque mesure future confirme un seul scénario et réfute les deux autres. Aucune probabilité "
+                "n'est attribuée. Dates de vérification : "
+                + e(", ".join(f"part {y} le {dt}" for y, dt in sc["check_dates"].items())) + ".</p>")
+        for s in sc["scenarios"]:
+            bands = " ; ".join(f"{y} : ]{fmt(lo)} ; {fmt(hi)}]" for y, (lo, hi) in s["bands"].items())
+            out += (f"<h3>{e(s['label'])}</h3><p class='muted'>Bandes de part : {e(bands)}. Modèles de J4 dans la "
+                    f"bande : {e(', '.join(s['models_in_band']) or 'aucun')}.</p>"
+                    "<p><b>Hypothèses</b></p><ul>" + "".join(f"<li>{e(h)}</li>" for h in s["hypotheses"]) + "</ul>"
+                    "<p><b>Preuves</b></p><ul>" + "".join(f"<li>{e(x['ref'])} : {e(x['note'])}</li>" for x in s["evidence"])
+                    + "</ul><p><b>Indicateurs observables</b></p><ul>"
+                    + "".join(f"<li>{e(i)}</li>" for i in s["indicators"]) + "</ul>")
     limits = [
         "Source unique : OpenAlex. Biais de sélection possible ; couverture variable selon les années.",
         "Le statut « texte intégral » signifie qu'une copie ouverte est signalée ; certaines n'ont pas pu être téléchargées.",

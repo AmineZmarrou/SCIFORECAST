@@ -80,6 +80,7 @@ def _parser() -> argparse.ArgumentParser:
     r.add_argument("--target", default="fiche-v5", help="dossier de sortie")
 
     sub.add_parser("backtest", help="J5 : tests historiques de la procédure (coupures 2020-2024, F17)")
+    sub.add_parser("scenarios", help="J4 : scénarios haut, central, bas, datés et réfutables (F15)")
 
     vf = sub.add_parser("verify", help="J5 : contrôle des preuves (références, rétractations, soutien textuel, F16)")
     vf.add_argument("--session", default=PILOT_SESSION_ID)
@@ -154,6 +155,42 @@ def _verify(args: argparse.Namespace, settings: Settings) -> int:
             print(f"  à revoir : {s['claim_id']} ({s['field']}) — {s['problem']}")
     print(f"Identifiants de la synthèse sans affirmation : {missing_ids or 'aucun'}")
     print(f"Résultats : {out / 'verification.json'}")
+    return 0
+
+
+def _scenarios(settings: Settings) -> int:
+    """J4 F15 : scénarios à partir de la série de J4 ; preuves vérifiées contre les fiches de référence."""
+    from .config import REFERENCE_FICHES_VERSION
+    from .synthesis.claims import load_claims
+    from .trends.scenarios import check_evidence, check_wording, compute
+
+    data = settings.sciforecast_data_dir
+    path = data / "trends" / "trends.json"
+    if not path.exists():
+        print("Lancez d'abord : python -m sciforecast.cli trends", file=sys.stderr)
+        return 2
+    t = json.loads(path.read_text(encoding="utf-8"))
+    pts = [p for p in t["series"]["points"] if p["complete"] and p["share"] is not None]
+    first = next(p["year"] for p in pts if p["counts"]["xai_in_ai"] >= 20)
+    pts = [p for p in pts if p["year"] >= first]
+    years, shares = [p["year"] for p in pts], [p["share"] for p in pts]
+    fiches = data / "fiches" / PILOT_SESSION_ID / REFERENCE_FICHES_VERSION
+    missing = check_evidence({c.claim_id for c in load_claims(fiches)}) if fiches.is_dir() else ["fiches absentes"]
+    bad = check_wording()
+    if missing or bad:
+        print(f"Scénarios refusés : preuves introuvables {missing} ; formulations interdites {bad}", file=sys.stderr)
+        return 1
+    result = compute(years[-1], shares[-1], years, shares)
+    result["evidence_checked_against"] = REFERENCE_FICHES_VERSION
+    out = data / "trends" / "scenarios.json"
+    out.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+    fmt = lambda v: "—" if v is None else f"{v:.2%}"  # noqa: E731
+    print(f"Scénarios établis le {result['made_on']}, base {result['base_year']} = {result['base_share']:.2%}")
+    for s in result["scenarios"]:
+        bands = " ; ".join(f"{y} : ]{fmt(lo)} ; {fmt(hi)}]" for y, (lo, hi) in s["bands"].items())
+        print(f"  {s['label']}\n    bandes {bands}\n    modèles de J4 dans la bande : {', '.join(s['models_in_band']) or 'aucun'}")
+    print(f"  Dates de vérification : {result['check_dates']}")
+    print(f"Résultats : {out}")
     return 0
 
 
@@ -339,6 +376,8 @@ def main(argv: list[str] | None = None) -> int:
         return _report(args, settings)
     if args.command == "backtest":
         return _backtest(settings)
+    if args.command == "scenarios":
+        return _scenarios(settings)
     if args.command == "verify":
         return _verify(args, settings)
     return _collect(args, settings)

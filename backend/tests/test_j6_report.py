@@ -65,6 +65,19 @@ def test_missing_parts_and_statuses_are_announced(data):
     assert "Aucune fiche n'a été produite" in html_unaudited
 
 
+def test_scenarios_section(data):
+    assert "Scénarios non produits" in build_html(load_inputs(data, SID, "fiche-v5"))
+    write(data / "trends" / "trends.json", {"series": {"query": '"explainable AI"', "points": [], "notes": []},
+                                            "scores": [], "forecast": [], "chosen_reason": "r"})
+    write(data / "trends" / "scenarios.json", {
+        "made_on": "2026-12-12", "base_year": 2025, "base_share": 0.0264, "check_dates": {"2026": "2027-07-01"},
+        "scenarios": [{"label": "Haut <x>", "bands": {"2026": [0.0336, None]}, "models_in_band": ["drift"],
+                       "hypotheses": ["h1"], "evidence": [{"ref": "W1#01", "note": "n"}], "indicators": ["i1"]}]})
+    html = build_html(load_inputs(data, SID, "fiche-v5"))
+    assert "Haut &lt;x&gt;" in html and "]3.36 % ; —]" in html and "part 2026 le 2027-07-01" in html
+    assert "non relues par une personne" in html
+
+
 def test_verification_section(data):
     assert "Contrôle non lancé" in build_html(load_inputs(data, SID, "fiche-v5"))
     write(data / "verification" / SID / "verification.json", {
