@@ -1,0 +1,90 @@
+import { api, type Relation, type Sentence, type ThemeSynthesis } from "../api";
+import { Badge, ErrorBox, KIND_LABELS, Loading, Refs } from "../components";
+import { useApi } from "../useApi";
+
+function Sentences({ title, items, showPapers = false }: { title: string; items: Sentence[]; showPapers?: boolean }) {
+  if (!items.length) return null;
+  return (
+    <>
+      <h4>{title}</h4>
+      <ul>
+        {items.map((s, i) => (
+          <li key={i}>
+            {s.text} {showPapers && <span className="muted small">({s.n_papers} articles)</span>} <Refs ids={s.claim_ids} />
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function RelationCard({ r }: { r: Relation }) {
+  return (
+    <div className={`relation ${r.kind}`}>
+      <p>
+        <Badge tone={r.kind === "contradiction" ? "bad" : "warn"}>{r.kind}</Badge> <strong>{r.topic}</strong>
+        {r.origin === "cross" && <span className="muted small"> · trouvée entre thèmes</span>}
+      </p>
+      <p className="small">Côté A : <Refs ids={r.side_a} /> · Côté B : <Refs ids={r.side_b} /></p>
+      <p>{r.explanation}</p>
+      <p className="small"><strong>Conditions de comparabilité :</strong> {r.conditions || "non précisées"}</p>
+      <p className="small muted">Validation indépendante : {r.validation} — {r.validator_note}</p>
+    </div>
+  );
+}
+
+function Theme({ t, n }: { t: ThemeSynthesis; n: number }) {
+  const evidence = Object.entries(t.evidence).map(([k, v]) => `${v} ${KIND_LABELS[k] ?? k}`).join(", ");
+  return (
+    <article className="card">
+      <h3>{n}. {t.theme.label}</h3>
+      <p className="muted"><em>{t.theme.definition}</em></p>
+      <p className="small">{t.n_papers} articles · {evidence}</p>
+      {!t.evidence.result && (
+        <p className="warn-text small">Ce thème ne repose sur aucun résultat rapporté : uniquement des jugements, des
+          anticipations ou des descriptions.</p>
+      )}
+      <Sentences title="Synthèse" items={t.summary} />
+      <Sentences title="Points partagés" items={t.shared_points} showPapers />
+      {t.relations.length > 0 && (<><h4>Divergences et nuances</h4>{t.relations.map((r, i) => <RelationCard key={i} r={r} />)}</>)}
+      <Sentences title="Lacunes" items={t.gaps} />
+    </article>
+  );
+}
+
+export default function SynthesisPage({ sessionId }: { sessionId: string }) {
+  const { data, error, loading } = useApi(() => api.synthesis(sessionId), [sessionId]);
+  if (loading) return <Loading what="Chargement de la synthèse" />;
+  if (error) return <ErrorBox error={error} />;
+  const s = data!.synthesis;
+  const cov = data!.coverage ?? [];
+  const cited = cov.filter((r) => r.status === "cité");
+  return (
+    <section>
+      <p className="muted small">
+        {s.version} · fiches {s.fiches_version} · rédaction {s.writer_model} · validation {s.validator_model} ·{" "}
+        {new Date(s.generated_at).toLocaleString("fr-FR")}
+      </p>
+      <div className="box warn">
+        Synthèse non encore validée (critère T03) : les contrôles humains sont en cours. Chaque phrase renvoie aux
+        affirmations des fiches (identifiants <code>article#rang</code>).
+      </div>
+      {cov.length > 0 && (
+        <details className="box">
+          <summary>Couverture : <strong>{cited.length} articles cités sur {cov.length}</strong></summary>
+          <table>
+            <thead><tr><th>Article</th><th>Affirmations</th><th>Citées</th><th>Statut</th></tr></thead>
+            <tbody>{cov.map((r) => (
+              <tr key={r.paper_id}><td><code>{r.paper_id}</code></td><td>{r.claims}</td><td>{r.cited}</td>
+                <td>{r.status}{r.reason && <span className="muted small"> : {r.reason}</span>}</td></tr>
+            ))}</tbody>
+          </table>
+        </details>
+      )}
+      {s.themes.map((t, i) => <Theme key={t.theme.theme_id} t={t} n={i + 1} />)}
+      {s.cross_relations.length > 0 && (
+        <article className="card"><h3>Tensions entre thèmes</h3>{s.cross_relations.map((r, i) => <RelationCard key={i} r={r} />)}</article>
+      )}
+    </section>
+  );
+}

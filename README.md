@@ -38,6 +38,16 @@ $h = @{ Authorization = "Bearer <jeton>" }
 Invoke-RestMethod http://127.0.0.1:8077/research-sessions -Headers $h
 ```
 
+### Interface web (React)
+
+```powershell
+cd frontend
+npm install
+npm run dev          # http://127.0.0.1:5173 ; /api est relayé vers l'API (port 8077)
+```
+
+Saisissez le jeton `SCIFORECAST_API_TOKEN` en haut de la page ; il est gardé dans l'onglet seulement. Écrans : sessions, nouvelle recherche (avec suivi et annulation), articles, fiche détaillée avec citations, synthèse (thèmes, points partagés, divergences, couverture), tendances et prévision (graphique, comparaison à la baseline, mots-clés).
+
 Les étapes lourdes (ingestion, fiches, synthèse, tendances) se lancent pour l'instant en ligne de commande (`python -m sciforecast.cli <commande> --help`). Le sujet étudié est un profil (`--topic`, voir `backend/sciforecast/topics.py`) ; le pilote est la XAI.
 
 ## 1. Le problème
