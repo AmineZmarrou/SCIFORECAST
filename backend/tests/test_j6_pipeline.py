@@ -78,6 +78,34 @@ def test_failure_stops_the_chain(data):
     assert client(data, run).post(f"/sessions/{SID}/pipeline", json={"steps": ["ingest"]}).json()["status"] == "failed"
 
 
+def test_failure_cause_is_explained_without_secrets(data):
+    def run(argv):
+        return 1, ('[1/5] W1 : ÉCHEC LLM (HTTP 403 : {"error":{"message":"Access denied. Please check your network '
+                   'settings."}})\n')
+    job = client(data, run).post(f"/sessions/{SID}/pipeline", json={"steps": ["fiches"]}).json()
+    assert job["status"] == "failed" and "coupez le VPN" in job["errors"][0]
+
+
+def test_explain_failure():
+    from sciforecast.api.app import explain_failure
+
+    assert "quota" in explain_failure("LLM HTTP 429 rate limit")
+    assert "GROQ_API_KEY" in explain_failure("HTTP 401 : invalid_api_key")
+    assert "ingestion" in explain_failure("Lancez d'abord : python -m sciforecast.cli ingest")
+    other = explain_failure("ligne 1\nErreur bizarre avec Bearer abc123secret et gsk_ABCDEFGHIJKLMNOP\n")
+    assert "abc123secret" not in other and "gsk_ABCDEFGH" not in other and "Erreur bizarre" in other
+    assert explain_failure("") == "voir le journal du serveur"
+
+
+def test_default_runner_captures_stderr(capsys):
+    from sciforecast.api.app import default_step_runner
+
+    code, err = default_step_runner(["backtest"])  # sans données : message d'erreur sur stderr
+    assert isinstance(code, int)
+    if code != 0:
+        assert "trends" in err
+
+
 def test_audited_sessions_are_frozen(data):
     run, calls = recorder()
     c = client(data, run)

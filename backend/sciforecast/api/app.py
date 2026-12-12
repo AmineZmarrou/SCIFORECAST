@@ -21,6 +21,8 @@ Sécurité (NF01, NF08) :
 """
 
 import hmac
+import io
+import re
 import uuid
 from typing import Annotated, Literal
 
@@ -79,10 +81,55 @@ def write_session_profile(data_dir, session: dict):
     return path
 
 
-def default_step_runner(argv: list[str]) -> int:
+_SECRET_RE = re.compile(r"(gsk_|sk-)[A-Za-z0-9_\-]{8,}|Bearer\s+\S+|api_key=[^&\s]+", re.IGNORECASE)
+_CAUSES = [  # (motif dans les messages d'erreur, explication affichée dans l'interface)
+    (re.compile(r"HTTP 403.*(Access denied|network settings)", re.I | re.S),
+     "Groq refuse l'accès depuis ce réseau : coupez le VPN ou le proxy, puis relancez"),
+    (re.compile(r"HTTP 401|invalid api key|invalid_api_key", re.I),
+     "clé Groq refusée : vérifiez GROQ_API_KEY dans .env"),
+    (re.compile(r"HTTP 429|rate limit|quota", re.I),
+     "quota gratuit de Groq atteint : réessayez plus tard"),
+    (re.compile(r"Lancez d'abord", re.I), "étape précédente manquante : lancez d'abord l'ingestion"),
+    (re.compile(r"ConnectError|ConnectTimeout|Name or service not known|getaddrinfo", re.I),
+     "service externe injoignable : vérifiez la connexion Internet"),
+]
+
+
+def explain_failure(stderr: str) -> str:
+    """Cause lisible d'un échec, d'après les messages d'erreur de l'étape (sans secret)."""
+    text = _SECRET_RE.sub("***", stderr)
+    for pattern, cause in _CAUSES:
+        if pattern.search(text):
+            return cause
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    return lines[-1][:200] if lines else "voir le journal du serveur"
+
+
+class _Tee(io.TextIOBase):
+    """Copie ce qui est écrit vers un tampon tout en le laissant passer (journal du conteneur)."""
+
+    def __init__(self, stream) -> None:
+        self.stream, self.buffer_ = stream, io.StringIO()
+
+    def write(self, s: str) -> int:
+        self.buffer_.write(s)
+        return self.stream.write(s)
+
+    def flush(self) -> None:
+        self.stream.flush()
+
+
+def default_step_runner(argv: list[str]) -> tuple[int, str]:
+    """Lance une commande de la CLI ; renvoie (code, messages d'erreur). Un seul traitement à la fois (JobRunner)."""
+    import contextlib
+    import sys
+
     from ..cli import main as cli_main  # import tardif : évite une dépendance circulaire au démarrage
 
-    return cli_main(argv)
+    tee = _Tee(sys.stderr)
+    with contextlib.redirect_stderr(tee):
+        code = cli_main(argv)
+    return code, tee.buffer_.getvalue()
 
 
 def create_app(settings: Settings | None = None, client_factory=None, wait_jobs: bool = False,
@@ -180,11 +227,12 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
                 if control():
                     return "cancelled", [f"annulé avant l'étape {step}"]
                 control.progress(f"{n}/{len(steps)} {STEP_LABELS[step]} : en cours")
-                code = run_step(argv[step])
+                res = run_step(argv[step])
+                code, err = res if isinstance(res, tuple) else (res, "")
                 if code != 0:
                     control.progress(f"{n}/{len(steps)} {STEP_LABELS[step]} : échec")
                     return ("partial" if n > 1 else "failed"), [
-                        f"étape « {STEP_LABELS[step]} » en échec (code {code}) ; voir le journal du serveur"]
+                        f"étape « {STEP_LABELS[step]} » en échec : {explain_failure(err)}"]
                 control.progress(f"{n}/{len(steps)} {STEP_LABELS[step]} : terminé")
             return "completed", []
 
