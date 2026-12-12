@@ -41,6 +41,16 @@ $h = @{ Authorization = "Bearer <jeton>" }
 Invoke-RestMethod http://127.0.0.1:8077/research-sessions -Headers $h
 ```
 
+### Tests
+
+```powershell
+cd backend; .venv\Scripts\python -m pytest -q          # tests du backend (aucun appel réseau)
+cd frontend; npm run build                                # vérification des types et compilation
+cd frontend; node e2e/smoke.mjs ..\.env                   # test de l'interface dans Chrome, stack Docker démarrée
+```
+
+L'intégration continue (`.github/workflows/ci.yml`) lance les tests du backend, la compilation de l'interface et la construction des images Docker à chaque envoi sur GitHub. Elle n'utilise aucun secret.
+
 ### Interface web (React)
 
 Dans Docker, elle est servie par nginx sur le port 8078, qui relaie `/api` vers l'API. Pour la modifier avec rechargement automatique :
