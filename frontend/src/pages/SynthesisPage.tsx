@@ -82,6 +82,16 @@ export default function SynthesisPage({ sessionId }: { sessionId: string }) {
           </table>
         </details>
       )}
+      {s.themes.length === 0 && (
+        <div className="box" role="status">
+          <strong>Aucun thème commun à au moins deux articles.</strong>
+          <p>
+            Un thème n'est gardé que si plusieurs articles en parlent. Avec peu de fiches, ou des articles sur des
+            sujets très différents, il n'y en a aucun. Générez plus de fiches (onglet « Traitements », jusqu'à 20),
+            ou lancez une recherche plus précise, puis relancez la synthèse.
+          </p>
+        </div>
+      )}
       {s.themes.map((t, i) => <Theme key={t.theme.theme_id} t={t} n={i + 1} />)}
       {s.cross_relations.length > 0 && (
         <article className="card"><h3>Tensions entre thèmes</h3>{s.cross_relations.map((r, i) => <RelationCard key={i} r={r} />)}</article>
