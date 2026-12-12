@@ -16,7 +16,7 @@ Date : 2026-12-12. Commande : `python -m sciforecast.cli verify`. Résultats : `
 
 ## 2. Rétractations
 
-- Drapeau `is_retracted` d'OpenAlex : 0 article (filtre de collecte de J1).
+- Drapeau `is_retracted` d'OpenAlex : 0 article.
 - Avis liés aux DOI dans Crossref (rétractation, retrait, expression de préoccupation, Retraction Watch) : **0**.
 
 ## 3. Soutien textuel
