@@ -93,3 +93,13 @@ Il déroge à l'amendement précédent (« pas de run 4 pour la couverture »), 
 - Contrôle 2 : nouvelle grille, graine 71, verdicts de Qwen masqués, à faire **sans IA**.
 - Contrôle 1 : recalculé et présenté comme une régression après trois séries de corrections.
 - Conditions de validation de T03 : inchangées (20 articles cités, sources dans chaque thème, au moins 18/20 OUI).
+
+**Complément, écrit après la mesure de développement et avant le run 4.** Résultats sur les 20 éléments du contrôle 2 du run 3 (`scripts/dev_critic_run3.py`, non probant) :
+
+| Relecteur | PARTIEL rejetés | OUI gardés | OUI parmi les éléments gardés |
+|---|---|---|---|
+| Qwen, consigne v4 | 4/8 | 10/12 | 10/14 |
+| gpt-oss-120b, même consigne | 4/8 | 11/12 | 11/15 |
+| les deux doivent accepter | 5/8 | 10/12 | 10/13 |
+
+Décision : au run 4, une phrase (ou l'explication d'une relation) n'est gardée que si **les deux** relecteurs la jugent « supported ». gpt-oss-120b est aussi le rédacteur : il n'est pas indépendant, mais exiger son accord en plus de celui de Qwen ne peut que rendre le filtre plus strict. Cette mesure est faite sur les éléments qui ont inspiré les corrections ; elle est donc probablement optimiste. Les étiquettes de relation restent décidées par Qwen seul.
