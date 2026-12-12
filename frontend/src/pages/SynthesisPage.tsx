@@ -2,6 +2,9 @@ import { api, type Relation, type Sentence, type ThemeSynthesis } from "../api";
 import { Badge, ErrorBox, KIND_LABELS, Loading, Refs } from "../components";
 import { useApi } from "../useApi";
 
+// Session pilote : ses résultats ont été audités (docs/J3_rapport.md) ; les autres sessions ne le sont pas.
+const PILOT_SESSION = "20261207T192859Z-f44a6e";
+
 function Sentences({ title, items, showPapers = false }: { title: string; items: Sentence[]; showPapers?: boolean }) {
   if (!items.length) return null;
   return (
@@ -67,8 +70,10 @@ export default function SynthesisPage({ sessionId }: { sessionId: string }) {
         {new Date(s.generated_at).toLocaleString("fr-FR")}
       </p>
       <div className="box warn">
-        Synthèse non encore validée (critère T03) : les contrôles humains sont en cours. Chaque phrase renvoie aux
-        affirmations des fiches (identifiants <code>article#rang</code>).
+        {sessionId === PILOT_SESSION
+          ? "Synthèse non validée : le critère T03 n'est pas atteint (fidélité 16/20 pour un seuil de 18, aucune divergence conservée)."
+          : "Synthèse produite automatiquement et non auditée : aucune personne n'a vérifié ses phrases."}{" "}
+        Chaque phrase renvoie aux affirmations des fiches (identifiants <code>article#rang</code>).
       </div>
       {cov.length > 0 && (
         <details className="box">
