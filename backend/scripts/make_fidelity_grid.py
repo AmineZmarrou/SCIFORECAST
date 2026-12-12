@@ -56,7 +56,9 @@ lines = [
     "portée modifiée), **NON** (non soutenu). Pour une relation, indiquez aussi l'étiquette que vous retenez :",
     "contradiction, nuance ou compatible.",
     "",
-    "**À ouvrir seulement après avoir rendu le contrôle 3 (`J3_aveugle_sources.md`).**",
+    "**À ouvrir seulement après avoir rendu le contrôle 3 (`"
+    + ("J3_aveugle_sources.md" if run in ("run2", "run3") else f"J3_aveugle_sources_{run}.md")
+    + "`). À faire seul, sans IA.**",
     "",
 ]
 for n, (kind, theme, x) in enumerate(sample, start=1):
