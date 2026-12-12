@@ -50,3 +50,22 @@ T03 est considéré comme atteint si les trois conditions suivantes sont réunie
 3. contrôle 2 : au moins 18 OUI sur 20.
 
 Les contrôles 1 et 3 sont rapportés tels quels et doivent être lus avec ce résultat. Une contradiction connue manquée (contrôle 1) ou une omission importante (contrôle 3) est signalée comme une limite, même si les trois conditions sont remplies.
+
+## Amendement du 2026-12-12 : run 3 (couverture)
+
+Écrit après le run 2 et **avant** toute modification de la chaîne pour le run 3. Il déroge au principe 1 (un seul run d'évaluation), et cette dérogation est signalée ici.
+
+**Constat (calculé par le code, sans regarder le contenu des phrases).** Le run 2 cite 14 articles sur 20 : la condition 1 de T03 (au moins 20 articles cités) n'est pas remplie, quels que soient les contrôles 2 et 3. La trace de couverture donne deux causes : 2 articles n'ont aucune affirmation rangée dans un thème ; 4 articles sont dans un thème, mais aucune phrase conservée ne les cite (au plus 4 phrases par section et par thème).
+
+**Correction générale (synthesis-v3).** Elle vise la couverture seulement. Les prompts de synthèse, de relations et de relecture du run 2 ne changent pas.
+1. Les affirmations de contenu des articles absents de tous les thèmes repassent une fois par l'affectation, avec la consigne de choisir le thème le plus proche (« none » reste permis).
+2. Pour chaque article encore non cité, le rédacteur écrit au plus 2 phrases « apport de l'article » dans le thème où il a le plus d'affirmations, en citant uniquement ses affirmations. Les règles d'attribution, de force et de portée sont les mêmes que pour les phrases de synthèse.
+3. Ces phrases passent par les mêmes contrôles du code et par la même relecture de Qwen ; seules les phrases jugées « supported » restent. Aucune nouvelle tentative n'est faite pour une phrase rejetée.
+
+**Règles pour le run 3.**
+- Le run 3 est lancé une fois. Une relance n'est permise que pour une panne technique, signalée.
+- **Il n'y aura pas de run 4 pour la couverture.** Si le run 3 cite moins de 20 articles, T03 est déclaré non atteint et le rapport l'explique.
+- Le contrôle 1 est recalculé sur le run 3 et présenté comme une régression après **deux** séries de corrections.
+- Le contrôle 2 porte sur le run 3 : nouvelle grille, nouvelle graine (59), verdicts de Qwen masqués. La grille du run 2 est conservée mais n'entre pas dans la validation.
+- Le contrôle 3 garde l'échantillon tiré avant le run 2 (graine 41). Il doit être fait sans avoir vu la synthèse du run 2 ni celle du run 3. Si le relecteur a vu des relations de la synthèse, le contrôle est rapporté comme « non aveugle » pour les paires concernées.
+- Conditions de validation de T03 : inchangées.
