@@ -69,3 +69,27 @@ Les contrôles 1 et 3 sont rapportés tels quels et doivent être lus avec ce r�
 - Le contrôle 2 porte sur le run 3 : nouvelle grille, nouvelle graine (59), verdicts de Qwen masqués. La grille du run 2 est conservée mais n'entre pas dans la validation.
 - Le contrôle 3 garde l'échantillon tiré avant le run 2 (graine 41). Il doit être fait sans avoir vu la synthèse du run 2 ni celle du run 3. Si le relecteur a vu des relations de la synthèse, le contrôle est rapporté comme « non aveugle » pour les paires concernées.
 - Conditions de validation de T03 : inchangées.
+
+## Amendement du 2026-12-12 (2) : run 4 (fidélité et couverture)
+
+Écrit après l'évaluation du run 3 (`docs/J3_rapport.md`) et **avant** toute modification du code de synthèse. Le commit `9ccfd3c` annonce cet amendement dans son message, mais le texte n'y figurait pas (erreur d'outil). Il est ajouté au commit suivant, et le code de synthèse n'avait pas changé entre les deux.
+
+Il déroge à l'amendement précédent (« pas de run 4 pour la couverture »), à la demande du relecteur, et cette dérogation est signalée ici. **Le verdict du run 3 reste « T03 non atteint ».**
+
+**Corrections générales (synthesis-v4)**, tirées des remarques du contrôle 2 du run 3 :
+1. Attribution : conserver les références indirectes (« une étude citée par X ») et ne pas présenter une revue comme auteur d'un résultat.
+2. Force : conserver les nuances entre possibilité, résultat observé, effet secondaire et comparaison (« comparable ou meilleur » ne devient pas « élevé »).
+3. Points partagés : chaque article cité doit énoncer la même proposition. Deux propositions complémentaires ne forment pas un point partagé.
+4. Lacunes : elles portent seulement sur ce que les affirmations citées n'établissent pas, sans conséquence ajoutée.
+5. Relations : pas de compromis ou de tension construit entre deux idées indépendantes. L'explication d'une relation est relue comme une phrase.
+6. Relecture plus stricte par Qwen : un doute sur l'un des trois critères donne « partial ».
+7. Couverture : une phrase « apport de l'article » rejetée peut être réécrite **une seule fois** avec le motif du rejet, puis relue à nouveau.
+
+**Mesure de développement (non probante).** Avant le run 4, le nouveau relecteur peut être essayé sur les 20 éléments du contrôle 2 du run 3. Ce sont les éléments qui ont inspiré les corrections : ce résultat sert seulement à vérifier le code et n'entre pas dans la validation.
+
+**Règles pour le run 4.**
+- Un seul lancement ; une relance seulement pour une panne technique, signalée. **Pas de run 5.**
+- Contrôle 3 : nouvel échantillon (graine 67, 24 affirmations), tiré avant le run 4, sans les 24 affirmations déjà vues (`data/audit/J3_aveugle_sources_run4.md`). À faire **seul, sans IA, avant d'ouvrir la synthèse du run 4**.
+- Contrôle 2 : nouvelle grille, graine 71, verdicts de Qwen masqués, à faire **sans IA**.
+- Contrôle 1 : recalculé et présenté comme une régression après trois séries de corrections.
+- Conditions de validation de T03 : inchangées (20 articles cités, sources dans chaque thème, au moins 18/20 OUI).
