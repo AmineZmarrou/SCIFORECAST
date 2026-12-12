@@ -106,12 +106,13 @@ class Forecast(BaseModel):
     high: float | None
 
 
-def backtest(years: list[int], values: list[float], cutoffs: list[int], horizon: int) -> list[Backtest]:
+def backtest(years: list[int], values: list[float], cutoffs: list[int], horizon: int,
+             min_history: int = MIN_HISTORY) -> list[Backtest]:
     out = []
     series = dict(zip(years, values))
     for cutoff in cutoffs:
         hist = np.array([series[y] for y in years if y <= cutoff])
-        if len(hist) < MIN_HISTORY:
+        if len(hist) < min_history:
             continue
         for name, model in MODELS.items():
             pred = model(hist, horizon)
@@ -138,13 +139,13 @@ def score(results: list[Backtest]) -> list[ModelScore]:
 
 
 def forecast(years: list[int], values: list[float], model: str, horizon: int,
-             interval_cutoffs: list[int], coverage: float = 0.8) -> list[Forecast]:
+             interval_cutoffs: list[int], coverage: float = 0.8, min_history: int = MIN_HISTORY) -> list[Forecast]:
     """Prévision + intervalle empirique (quantiles des erreurs relatives passées, à même horizon)."""
     y = np.array(values)
-    if len(y) < MIN_HISTORY:
-        raise ValueError(f"historique insuffisant ({len(y)} années, minimum {MIN_HISTORY}) : pas d'extrapolation")
+    if len(y) < min_history:
+        raise ValueError(f"historique insuffisant ({len(y)} années, minimum {min_history}) : pas d'extrapolation")
     pred = MODELS[model](y, horizon)
-    past = [r for r in backtest(years, values, interval_cutoffs, horizon) if r.model == model]
+    past = [r for r in backtest(years, values, interval_cutoffs, horizon, min_history) if r.model == model]
     out = []
     for k in range(horizon):
         errs = [(r.forecast - r.observed) / r.observed for r in past if r.horizon == k + 1]

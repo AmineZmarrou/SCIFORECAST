@@ -79,11 +79,61 @@ def _parser() -> argparse.ArgumentParser:
     r.add_argument("--source", default="fiche-v4", help="version de fiches à compléter (non modifiée)")
     r.add_argument("--target", default="fiche-v5", help="dossier de sortie")
 
+    sub.add_parser("backtest", help="J5 : tests historiques de la procédure (coupures 2020-2024, F17)")
+
     rp = sub.add_parser("report", help="J6 : rapport final de la session en PDF")
     rp.add_argument("--session", default=PILOT_SESSION_ID)
     rp.add_argument("--fiches", default=None, help="version de fiches (défaut : REFERENCE_FICHES_VERSION)")
     rp.add_argument("--out", default=None, help="fichier PDF (défaut : data/reports/rapport-<session>.pdf)")
     return p
+
+
+def _backtest(settings: Settings) -> int:
+    """J5 (docs/J5_protocole_backtesting.md) : rejoue la procédure de J4 aux coupures historiques, sur la série
+    de J4 (data/trends/trends.json), sans nouvel appel à OpenAlex."""
+    from .trends.historical import replay, summarize
+
+    path = settings.sciforecast_data_dir / "trends" / "trends.json"
+    if not path.exists():
+        print("Lancez d'abord : python -m sciforecast.cli trends", file=sys.stderr)
+        return 2
+    t = json.loads(path.read_text(encoding="utf-8"))
+    pts = [p for p in t["series"]["points"] if p["complete"] and p["share"] is not None]
+    first = next(p["year"] for p in pts if p["counts"]["xai_in_ai"] >= 20)
+    pts = [p for p in pts if p["year"] >= first]
+    years, values = [p["year"] for p in pts], [p["share"] for p in pts]
+    breaks = [p["year"] for p in pts if p.get("coverage_break")]
+    plan = [("F17", 2020, 2, 5), ("F17", 2021, 2, 5), ("F17", 2022, 2, 5), ("supplémentaire", 2023, 2, 5),
+            ("supplémentaire", 2024, 1, 5), ("exploratoire", 2020, 2, 3), ("exploratoire", 2021, 2, 3)]
+    windows, official, explore = [], [], []
+    for kind, cutoff, h, mh in plan:
+        choice, preds = replay(years, values, cutoff, h, min_history=mh)
+        windows.append({"kind": kind, "min_history": mh, "choice": choice.model_dump(),
+                        "predictions": [dict(p.model_dump(), rel_error=p.rel_error, in_interval=p.in_interval)
+                                        for p in preds]})
+        (explore if kind == "exploratoire" else official).extend(preds)
+        print(f"[{kind}] coupure {cutoff} (h={h}, min {mh} ans) : {choice.reason}")
+        for p in preds:
+            if p.method in ("procedure", "baseline"):
+                band = f" [{p.low:.2%} ; {p.high:.2%}]" if p.low is not None else ""
+                flag = " (rupture de couverture)" if p.target_year in breaks else ""
+                print(f"    {p.method:<9} {p.model:<11} {p.target_year} : prévu {p.forecast:.3%}{band}, "
+                      f"observé {p.observed:.3%}, erreur {p.rel_error:.0%}{flag}")
+    result = {"series_years": [years[0], years[-1]], "coverage_breaks": breaks,
+              "official": [s.model_dump() for s in summarize(official)],
+              "exploratory": [s.model_dump() for s in summarize(explore)],
+              "official_without_breaks": [s.model_dump() for s in summarize(
+                  [p for p in official if p.target_year not in breaks])],
+              "windows": windows}
+    out = settings.sciforecast_data_dir / "trends" / "backtest_j5.json"
+    out.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+    for name in ("official", "official_without_breaks", "exploratory"):
+        print(f"== {name}")
+        for s in result[name]:
+            iv = f", dans l'intervalle {s['in_interval']}/{s['with_interval']}" if s["with_interval"] else ""
+            print(f"   {s['method']:<12} n={s['n']} erreur relative moyenne {s['mape']:.1%}{iv}")
+    print(f"Résultats : {out}")
+    return 0
 
 
 def _report(args: argparse.Namespace, settings: Settings) -> int:
@@ -218,6 +268,8 @@ def main(argv: list[str] | None = None) -> int:
         return _keywords(args, settings)
     if args.command == "report":
         return _report(args, settings)
+    if args.command == "backtest":
+        return _backtest(settings)
     return _collect(args, settings)
 
 
