@@ -57,10 +57,7 @@ function SessionLayout() {
     <>
       <div className="session-head">
         <span className="muted">Session</span> <code>{sessionId}</code>
-        <a className="link" href={`/api/sessions/${sessionId}/report`} target="_blank" rel="noreferrer"
-           onClick={(e) => { if (getToken()) { e.preventDefault(); openReport(sessionId); } }}>
-          Rapport (JSON)
-        </a>
+        <ReportButtons sessionId={sessionId} />
       </div>
       <nav className="tabs">
         {tabs.map(([path, label]) => (
@@ -80,13 +77,45 @@ function SessionLayout() {
   );
 }
 
-async function openReport(sessionId: string) {
-  // Le jeton ne peut pas être passé dans une URL (il finirait dans l'historique) : on télécharge le JSON.
-  const data = await api.report(sessionId);
-  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
-  const a = Object.assign(document.createElement("a"), { href: url, download: `rapport-${sessionId}.json` });
+// Le jeton ne peut pas être passé dans une URL (il finirait dans l'historique et les journaux) :
+// les rapports sont téléchargés par fetch avec l'en-tête Authorization, puis enregistrés depuis un blob.
+function download(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = Object.assign(document.createElement("a"), { href: url, download: filename });
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(url);
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function ReportButtons({ sessionId }: { sessionId: string }) {
+  const [busy, setBusy] = useState<"" | "pdf" | "json">("");
+  const [error, setError] = useState("");
+  const run = async (kind: "pdf" | "json") => {
+    setBusy(kind);
+    setError("");
+    try {
+      const blob = kind === "pdf"
+        ? await api.reportPdf(sessionId)
+        : new Blob([JSON.stringify(await api.report(sessionId), null, 2)], { type: "application/json" });
+      download(blob, `rapport-${sessionId}.${kind}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "échec du téléchargement");
+    } finally {
+      setBusy("");
+    }
+  };
+  return (
+    <span className="report-buttons">
+      <button type="button" onClick={() => run("pdf")} disabled={busy !== ""}>
+        {busy === "pdf" ? "Génération du PDF…" : "Rapport PDF"}
+      </button>
+      <button type="button" className="link" onClick={() => run("json")} disabled={busy !== ""}>
+        Rapport (JSON)
+      </button>
+      {error && <span className="warn-text small">Rapport indisponible : {error}</span>}
+    </span>
+  );
 }
 
 export default function App() {

@@ -9,6 +9,7 @@
     GET  /sessions/{id}/synthesis      synthèse (thèmes, points partagés, divergences)
     GET  /sessions/{id}/forecasts      tendances et prévision
     GET  /sessions/{id}/report         rapport assemblé (JSON)
+    GET  /sessions/{id}/report.pdf     rapport final (PDF)
 
 Sécurité (NF01, NF08) :
 - si SCIFORECAST_API_TOKEN est défini, toutes les routes sauf /health exigent l'en-tête
@@ -23,7 +24,7 @@ import uuid
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from .. import __version__
@@ -32,6 +33,7 @@ from ..config import REFERENCE_FICHES_VERSION, Settings, get_settings
 from ..connectors.openalex import OpenAlexClient, now_utc
 from ..export import export_corpus
 from ..models import SearchFilters
+from ..report.pdf import build_pdf
 from .jobs import Job, JobRunner
 from .store import Store, check_session_id
 
@@ -192,6 +194,17 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
                 "bibliography": [{k: p.get(k) for k in ("openalex_id", "doi", "title", "authors", "publication_year",
                                                         "venue", "landing_page_url")} for p in papers_],
                 **part}
+
+    @app.get("/sessions/{session_id}/report.pdf", dependencies=protected, response_class=Response)
+    def report_pdf(session_id: str) -> Response:
+        check_session_id(session_id)
+        try:
+            pdf = build_pdf(settings.sciforecast_data_dir, session_id, REFERENCE_FICHES_VERSION)
+        except FileNotFoundError:
+            raise HTTPException(404, "session introuvable")
+        return Response(pdf, media_type="application/pdf", headers={
+            "Content-Disposition": f'attachment; filename="rapport-{session_id}.pdf"',
+            "Cache-Control": "no-store"})
 
     return app
 

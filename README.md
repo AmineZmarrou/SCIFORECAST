@@ -31,6 +31,7 @@ docker compose ps                   # les trois services doivent être « health
 | `GET /sessions/{id}/synthesis` | Synthèse et couverture des articles |
 | `GET /sessions/{id}/forecasts` | Tendances, comparaison à la baseline, prévision, mots-clés |
 | `GET /sessions/{id}/report` | Rapport assemblé (JSON) |
+| `GET /sessions/{id}/report.pdf` | Rapport final (PDF) |
 
 Exemple :
 
@@ -49,7 +50,15 @@ npm install
 npm run dev          # http://127.0.0.1:5173 ; /api est relayé vers l'API (port 8077)
 ```
 
-Saisissez le jeton `SCIFORECAST_API_TOKEN` en haut de la page ; il est gardé dans l'onglet seulement. Écrans : sessions, nouvelle recherche (avec suivi et annulation), articles, fiche détaillée avec citations, synthèse (thèmes, points partagés, divergences, couverture), tendances et prévision (graphique, comparaison à la baseline, mots-clés).
+Saisissez le jeton `SCIFORECAST_API_TOKEN` en haut de la page ; il est gardé dans l'onglet seulement. Écrans : sessions, nouvelle recherche (avec suivi et annulation), articles, fiche détaillée avec citations, synthèse (thèmes, points partagés, divergences, couverture), tendances et prévision (graphique, comparaison à la baseline, mots-clés). Le bouton « Rapport PDF » télécharge le rapport final de la session.
+
+### Rapport final (PDF)
+
+```powershell
+python -m sciforecast.cli report --session <id>   # écrit data/reports/rapport-<id>.pdf
+```
+
+Le rapport contient les paramètres et la source interrogée, le corpus et les exclusions, la synthèse, les tendances et la prévision, les limites, les fiches avec leurs citations (tronquées) et la bibliographie. Chaque partie indique son statut de validation (audit humain ou « non auditée ») ; une partie pas encore produite est annoncée comme telle. La table des statuts est `VALIDATION` dans `backend/sciforecast/report/pdf.py`, mise à jour à la main après chaque audit.
 
 Les étapes lourdes (ingestion, fiches, synthèse, tendances) se lancent pour l'instant en ligne de commande (`python -m sciforecast.cli <commande> --help`). Le sujet étudié est un profil (`--topic`, voir `backend/sciforecast/topics.py`) ; le pilote est la XAI.
 
@@ -151,6 +160,7 @@ GET  /papers/{id}/analysis
 GET  /sessions/{id}/synthesis
 GET  /sessions/{id}/forecasts
 GET  /sessions/{id}/report
+GET  /sessions/{id}/report.pdf
 ```
 
 ## 7. Plan de réalisation (12 semaines)

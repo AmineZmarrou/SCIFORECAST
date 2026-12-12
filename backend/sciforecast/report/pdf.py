@@ -1,0 +1,291 @@
+"""Rapport final exportable en PDF (cahier des charges, « Rapport final » ; NF09).
+
+Contenu : paramètres de recherche, sources interrogées, corpus retenu et exclusions, fiches par article, thèmes,
+points partagés et divergences, tendances, scénarios, hypothèses, limites, bibliographie et date de génération.
+
+Règles :
+- chaque partie porte son statut de validation (VALIDATION) : une partie non auditée est signalée comme telle ;
+- tout texte venant des articles, du LLM ou d'OpenAlex est échappé avant d'entrer dans le HTML (NF08) ;
+- les citations sont tronquées (NF02 : limiter la reproduction des textes) ;
+- une partie absente (synthèse ou prévision pas encore produite) est annoncée, pas omise en silence.
+PDF produit avec PyMuPDF (HTML -> PDF), déjà utilisé pour l'extraction : aucune dépendance supplémentaire.
+"""
+
+import io
+import json
+import re
+from datetime import datetime, timezone
+from html import escape
+from pathlib import Path
+
+import pymupdf
+
+SESSION_RE = re.compile(r"^\d{8}T\d{6}Z-[0-9a-f]{6}$")
+QUOTE_MAX = 220
+FIELDS = [("objective", "Objectif"), ("method", "Méthode"), ("data_context", "Données / contexte"),
+          ("results", "Résultats"), ("limitations", "Limites"), ("perspectives", "Perspectives")]
+KIND = {"result": "résultat", "opinion": "opinion", "prediction": "prédiction", "description": "description"}
+ACCESS = {"full_text": "texte intégral", "abstract_only": "résumé seul", "metadata_only": "métadonnées seules",
+          "retrieval_failed": "échec de récupération"}
+
+# Statut des versions, tel qu'établi par les audits humains (docs/J2_rapport.md, docs/J3_*). Mis à jour à la main
+# après chaque audit ; une version absente de cette table est « non auditée ».
+VALIDATION = {
+    "fiche-v4": "validée par audit humain (T02 : 38/40, 95 %)",
+    "fiche-v5": "validée : fiche-v4 (T02 95 %) complétée, audit de contrôle des affirmations ajoutées 20/20",
+    "synthesis-v1": "non validée (run 1 : base de référence, T03 non atteint)",
+    "synthesis-v2": "non validée : T03 non atteint (couverture 14/20), contrôles humains en cours",
+}
+
+CSS = """
+body { font-family: sans-serif; font-size: 9.5pt; line-height: 1.35; color: #1d2430; }
+h1 { font-size: 18pt; margin: 0 0 4pt 0; }
+h2 { font-size: 13pt; margin: 16pt 0 5pt 0; color: #1f4e9c; }
+h3 { font-size: 10.5pt; margin: 10pt 0 3pt 0; }
+p { margin: 2pt 0 4pt 0; }
+table { border-collapse: collapse; width: 100%; margin: 4pt 0 6pt 0; }
+th, td { border: 0.5pt solid #b8c0cc; padding: 2pt 4pt; font-size: 8.5pt; text-align: left; }
+th { font-weight: bold; }
+.muted { color: #5d6675; font-size: 8.5pt; }
+.status { color: #9a6200; font-size: 9pt; }
+.quote { color: #5d6675; font-size: 8.5pt; margin-left: 10pt; }
+.ref { color: #5d6675; font-size: 8pt; }
+li { margin-bottom: 2pt; }
+"""
+
+
+def e(x) -> str:
+    return escape("" if x is None else str(x))
+
+
+def status_of(version: str | None) -> str:
+    return VALIDATION.get(version or "", "non auditée")
+
+
+def _read(path: Path):
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+
+
+def load_inputs(data_dir: Path, session_id: str, fiches_version: str) -> dict:
+    """Charge ce qui existe pour la session. Les parties absentes valent None."""
+    if not SESSION_RE.match(session_id):
+        raise ValueError("identifiant de session invalide")
+    corpus = data_dir / "corpus" / session_id
+    session = _read(corpus / "session.json")
+    if session is None:
+        raise FileNotFoundError("session introuvable")
+    fiches_dir = data_dir / "fiches" / session_id / fiches_version
+    fiches = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(fiches_dir.glob("*.json"))] \
+        if fiches_dir.is_dir() else []
+    trends = _read(data_dir / "trends" / "trends.json")
+    if trends and trends.get("series", {}).get("query") != session["filters"]["query"]:
+        trends = {**trends, "_other_query": True}
+    return {
+        "session": session,
+        "papers": _read(corpus / "papers.json") or [],
+        "exclusions": _read(corpus / "exclusions.json") or [],
+        "duplicates": _read(corpus / "duplicates.json") or [],
+        "fiches": fiches, "fiches_version": fiches_version if fiches else None,
+        "synthesis": _read(data_dir / "synthesis" / session_id / "synthesis.json"),
+        "coverage": _read(data_dir / "synthesis" / session_id / "coverage.json"),
+        "trends": trends,
+        "keywords": _read(data_dir / "trends" / "keywords.json"),
+    }
+
+
+# --- sections ------------------------------------------------------------------------
+
+def _parameters(s: dict) -> str:
+    f = s["filters"]
+    rows = [("Requête", f["query"]), ("Période", f"{f['year_start']}–{f['year_end']}"),
+            ("Types", ", ".join(f.get("types") or [])), ("Langues", ", ".join(f.get("languages") or [])),
+            ("Accès demandé", f.get("access")), ("Citations minimum", f.get("min_citations") or "aucun seuil"),
+            ("Articles maximum", f.get("max_results")), ("Source interrogée", s.get("source")),
+            ("Filtre exact envoyé", s.get("request_filter")), ("Paramètres supplémentaires",
+             ", ".join(f"{k}={v}" for k, v in (s.get("request_params") or {}).items()) or "aucun"),
+            ("Date de collecte", s.get("started_at")), ("Statut de la collecte", s.get("status"))]
+    out = "<h2>1. Paramètres et sources</h2><table>" + "".join(f"<tr><th>{e(k)}</th><td>{e(v)}</td></tr>" for k, v in rows)
+    out += "</table>"
+    if s.get("errors"):
+        out += "<p class='status'>Incidents de collecte : " + e(" ; ".join(s["errors"])) + "</p>"
+    return out
+
+
+def _corpus(d: dict) -> str:
+    st = d["session"]["stats"]
+    acc = st.get("by_access_status") or {}
+    out = "<h2>2. Corpus retenu et exclusions</h2>"
+    out += (f"<p>{e(st.get('source_total_count'))} travaux correspondent au filtre dans la source ; "
+            f"{e(st.get('raw_records'))} lus, <b>{e(st.get('retained'))} retenus</b>, "
+            f"{e(st.get('duplicates'))} doublons retirés, {e(st.get('excluded'))} exclus.</p>")
+    out += "<table><tr><th>Accès au contenu</th><th>Articles</th></tr>" + "".join(
+        f"<tr><td>{e(ACCESS.get(k, k))}</td><td>{e(v)}</td></tr>" for k, v in acc.items()) + "</table>"
+    if d["exclusions"]:
+        out += "<h3>Exclusions</h3><ul>" + "".join(
+            f"<li>{e(x.get('openalex_id'))} : {e(x.get('reason'))}</li>" for x in d["exclusions"][:40]) + "</ul>"
+    if d["duplicates"]:
+        out += "<h3>Doublons</h3><ul>" + "".join(
+            f"<li>{e(x['removed_id'])} → {e(x['kept_id'])} ({e(x['reason'])})</li>" for x in d["duplicates"]) + "</ul>"
+    return out
+
+
+def _claim_html(c: dict) -> str:
+    quotes = "".join(f"<p class='quote'>« {e(q[:QUOTE_MAX])}{'…' if len(q) > QUOTE_MAX else ''} »</p>"
+                     for q in c.get("quotes") or [])
+    return (f"<li>{e(c.get('statement'))} <span class='ref'>[{e(KIND.get(c.get('kind'), c.get('kind')))} ; "
+            f"{e(', '.join(c.get('chunk_ids') or []))}]</span>{quotes}</li>")
+
+
+def _fiches(d: dict) -> str:
+    out = "<h2>7. Fiches par article</h2>"
+    if not d["fiches"]:
+        return out + "<p class='status'>Aucune fiche n'a été produite pour cette session.</p>"
+    out += (f"<p class='status'>Version {e(d['fiches_version'])} : {e(status_of(d['fiches_version']))}.</p>"
+            f"<p class='muted'>{len(d['fiches'])} fiche(s). Chaque affirmation cite des passages retrouvés dans le texte "
+            "source par le code ; « non disponible » signale un champ absent des fragments analysés.</p>")
+    for f in d["fiches"]:
+        c = f.get("content") or {}
+        out += (f"<h3>{e(f.get('title'))} ({e(f.get('year'))})</h3>"
+                f"<p class='muted'>{e(', '.join((f.get('authors') or [])[:5]))}{' et al.' if len(f.get('authors') or []) > 5 else ''}"
+                f" · DOI {e(f.get('doi') or 'non disponible')} · contenu analysé : {e(f.get('content_level'))}</p>")
+        if f.get("warning"):
+            out += f"<p class='status'>{e(f['warning'])}</p>"
+        for key, label in FIELDS:
+            items = c.get(key)
+            items = [items] if isinstance(items, dict) else (items or [])
+            out += f"<p><b>{e(label)} :</b>" + (" non disponible</p>" if not items else
+                                               "</p><ul>" + "".join(_claim_html(x) for x in items) + "</ul>")
+    return out
+
+
+def _relation_html(r: dict) -> str:
+    label = "Contradiction" if r.get("kind") == "contradiction" else "Nuance"
+    return (f"<li><b>{label} : {e(r.get('topic'))}</b> — côté A {e(', '.join(r.get('side_a') or []))} ; "
+            f"côté B {e(', '.join(r.get('side_b') or []))}. {e(r.get('explanation'))} "
+            f"<i>Conditions de comparabilité :</i> {e(r.get('conditions') or 'non précisées')}.</li>")
+
+
+def _synthesis(d: dict) -> str:
+    out = "<h2>3. Synthèse : thèmes, points partagés et divergences</h2>"
+    s = d["synthesis"]
+    if not s:
+        return out + "<p class='status'>La synthèse n'a pas encore été produite pour cette session.</p>"
+    out += (f"<p class='status'>Version {e(s.get('version'))} : {e(status_of(s.get('version')))}.</p>"
+            "<p class='muted'>Le nombre d'articles qui soutiennent un point mesure l'attention qu'il reçoit dans ce "
+            "corpus, pas un consensus scientifique. Une « opinion » est un jugement d'auteurs, pas un résultat. "
+            "Identifiants entre crochets : affirmations des fiches (article#rang).</p>")
+    if d["coverage"]:
+        cited = sum(r["status"] == "cité" for r in d["coverage"])
+        out += f"<p>Articles cités dans la synthèse : <b>{cited} sur {len(d['coverage'])}</b>.</p>"
+    for i, t in enumerate(s.get("themes") or [], start=1):
+        th = t["theme"]
+        out += (f"<h3>3.{i} {e(th['label'])}</h3><p class='muted'>{e(th.get('definition'))} — {e(t.get('n_papers'))} "
+                f"articles ; {e(', '.join(f'{v} {KIND.get(k, k)}' for k, v in (t.get('evidence') or {}).items()))}</p>")
+        for key, label in (("summary", "Synthèse"), ("shared_points", "Points partagés"), ("gaps", "Lacunes")):
+            if t.get(key):
+                out += f"<p><b>{label}</b></p><ul>" + "".join(
+                    f"<li>{e(x['text'])} <span class='ref'>[{e(', '.join(x['claim_ids']))}]</span></li>" for x in t[key]) + "</ul>"
+        if t.get("relations"):
+            out += "<p><b>Divergences et nuances</b></p><ul>" + "".join(_relation_html(r) for r in t["relations"]) + "</ul>"
+    if s.get("cross_relations"):
+        out += "<h3>Tensions entre thèmes</h3><ul>" + "".join(_relation_html(r) for r in s["cross_relations"]) + "</ul>"
+    return out
+
+
+def _trends(d: dict) -> str:
+    out = "<h2>4. Tendances et prévision</h2>"
+    t = d["trends"]
+    if not t:
+        return out + "<p class='status'>Les tendances n'ont pas encore été calculées.</p>"
+    if t.get("_other_query"):
+        out += f"<p class='status'>Attention : tendances calculées pour une autre requête ({e(t['series']['query'])}).</p>"
+    pts = [p for p in t["series"]["points"] if p.get("share") is not None and p["year"] >= 2017]
+    out += ("<p>Indicateur : part des travaux du sujet dans la sous-discipline de référence (normalisation de la "
+            "couverture de la source). Il mesure l'activité de publication, ni l'adoption ni une causalité.</p>"
+            "<table><tr><th>Année</th><th>Travaux du sujet</th><th>Part</th><th>Remarque</th></tr>")
+    for p in pts:
+        note = ("année incomplète" if not p["complete"] else "") + (" rupture de couverture" if p.get("coverage_break") else "")
+        out += f"<tr><td>{p['year']}</td><td>{e(p['counts'].get('xai'))}</td><td>{p['share'] * 100:.2f} %</td><td>{e(note)}</td></tr>"
+    out += "</table><p><b>Modèles comparés à la baseline</b> (" + e(t.get("chosen_reason")) + ")</p><table>"
+    out += "<tr><th>Modèle</th><th>Erreur relative moyenne</th><th>Prévisions testées</th><th>Bat la baseline</th></tr>"
+    out += "".join(f"<tr><td>{e(s['model'])}</td><td>{s['mape'] * 100:.1f} %</td><td>{s['n']}</td>"
+                   f"<td>{'baseline' if s['model'] == 'naive' else ('oui' if s['beats_baseline'] else 'non')}</td></tr>"
+                   for s in t["scores"]) + "</table>"
+    out += "<table><tr><th>Année</th><th>Part prévue</th><th>Intervalle empirique 80 %</th></tr>" + "".join(
+        f"<tr><td>{f['year']}</td><td>{f['value'] * 100:.2f} %</td><td>"
+        + (f"{f['low'] * 100:.2f} – {f['high'] * 100:.2f} %" if f.get("low") is not None else "non estimable") + "</td></tr>"
+        for f in t["forecast"]) + "</table>"
+    out += "<p class='muted'>Intervalle fondé sur très peu d'erreurs passées : indicatif, non calibré. Aucune probabilité n'est annoncée.</p>"
+    kw = (d["keywords"] or {}).get("keywords")
+    if kw:
+        out += "<p><b>Mots-clés en forte hausse</b> : " + e(", ".join(
+            f"{k['label']} (×{k['growth']:.1f})" if k.get("growth") else f"{k['label']} (nouveau)" for k in kw["emerging"][:8]))
+        out += "</p><p><b>En recul</b> : " + e(", ".join(f"{k['label']} (×{k['decline']:.2f})" for k in kw["declining"][:8])) + "</p>"
+    return out
+
+
+def _scenarios_and_limits(d: dict) -> str:
+    out = ("<h2>5. Scénarios et hypothèses</h2><p class='status'>Non produits à ce stade : les scénarios (F15) "
+           "s'appuieront sur la synthèse une fois validée (critère T03).</p>")
+    limits = [
+        "Source unique : OpenAlex. Biais de sélection possible ; couverture variable selon les années.",
+        "Le statut « texte intégral » signifie qu'une copie ouverte est signalée ; certaines n'ont pas pu être téléchargées.",
+        "Les fiches et la synthèse sont produites par des modèles de langage puis contrôlées ; seules les versions "
+        "marquées « validée » ont passé un audit humain.",
+        "Les comptages sont ceux visibles aujourd'hui : la source révise ses données.",
+        "Le volume de publications mesure l'activité scientifique, pas l'adoption réelle ni une causalité.",
+    ]
+    for t in (d["trends"] or {}).get("series", {}).get("notes", []):
+        limits.append(t)
+    return out + "<h2>6. Limites</h2><ul>" + "".join(f"<li>{e(x)}</li>" for x in limits) + "</ul>"
+
+
+def _bibliography(d: dict) -> str:
+    rows = []
+    for p in sorted(d["papers"], key=lambda p: p.get("rank", 0)):
+        authors = p.get("authors") or []
+        who = ", ".join(authors[:3]) + (" et al." if len(authors) > 3 else "")
+        retracted = " <b>[rétracté]</b>" if p.get("is_retracted") else ""
+        rows.append(f"<li>{e(who)} ({e(p.get('publication_year'))}). {e(p.get('title'))}. "
+                    + (f"<i>{e(p['venue'])}</i>. " if p.get("venue") else "") + f"DOI {e(p.get('doi') or 'non disponible')} · "
+                    f"{e(p.get('openalex_id'))} · {e(ACCESS.get(p.get('access_status'), p.get('access_status')))}{retracted}</li>")
+    return f"<h2>8. Bibliographie ({len(rows)} articles)</h2><ol>" + "".join(rows) + "</ol>"
+
+
+def build_html(d: dict, generated_at: datetime | None = None) -> str:
+    generated_at = generated_at or datetime.now(timezone.utc)
+    s = d["session"]
+    head = (f"<h1>SciForecast AI — rapport de session</h1>"
+            f"<p class='muted'>Session {e(s['id'])} · requête {e(s['filters']['query'])} · "
+            f"généré le {generated_at:%Y-%m-%d %H:%M} UTC</p>"
+            "<p class='muted'>Statuts de validation : fiches " + e(status_of(d['fiches_version'])) + " ; synthèse "
+            + e(status_of((d['synthesis'] or {}).get('version'))) + ".</p>")
+    return "".join([head, _parameters(s), _corpus(d), _synthesis(d), _trends(d), _scenarios_and_limits(d),
+                    _fiches(d), _bibliography(d)])
+
+
+def html_to_pdf(html: str) -> bytes:
+    buf = io.BytesIO()
+    story = pymupdf.Story(html=html, user_css=CSS)
+    writer = pymupdf.DocumentWriter(buf)
+    mediabox = pymupdf.paper_rect("a4")
+    where = mediabox + (42, 42, -42, -50)
+    more = True
+    while more:
+        dev = writer.begin_page(mediabox)
+        more, _ = story.place(where)
+        story.draw(dev)
+        writer.end_page()
+    writer.close()
+    doc = pymupdf.open(stream=buf.getvalue(), filetype="pdf")
+    for i, page in enumerate(doc, start=1):  # numéros de page
+        page.insert_text((mediabox.width - 110, mediabox.height - 25), f"page {i} / {doc.page_count}",
+                         fontsize=8, color=(0.4, 0.4, 0.45))
+    doc.set_metadata({"title": "SciForecast AI — rapport de session", "producer": "SciForecast AI"})
+    out = doc.tobytes(garbage=3, deflate=True)
+    doc.close()
+    return out
+
+
+def build_pdf(data_dir: Path, session_id: str, fiches_version: str) -> bytes:
+    return html_to_pdf(build_html(load_inputs(data_dir, session_id, fiches_version)))

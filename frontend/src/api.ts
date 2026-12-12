@@ -15,6 +15,10 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return (await send(path, init)).json() as Promise<T>;
+}
+
+async function send(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   const token = getToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
@@ -35,7 +39,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     }
     throw new ApiError(res.status, detail);
   }
-  return res.json() as Promise<T>;
+  return res;
 }
 
 // --- types (sous-ensemble des réponses de l'API) ---------------------------------
@@ -117,4 +121,5 @@ export const api = {
   synthesis: (id: string) => request<SynthesisResponse>(`/sessions/${id}/synthesis`),
   forecasts: (id: string) => request<ForecastsResponse>(`/sessions/${id}/forecasts`),
   report: (id: string) => request<Record<string, any>>(`/sessions/${id}/report`),
+  reportPdf: async (id: string) => (await send(`/sessions/${id}/report.pdf`)).blob(),
 };

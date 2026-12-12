@@ -29,7 +29,9 @@ header nav a, .tabs a { text-decoration: none; color: var(--muted); padding: 0.3
 header nav a.active, .tabs a.active { color: var(--ink); border-color: var(--accent); }
 .brand { font-weight: 700; font-size: 1.15rem; text-decoration: none; color: var(--ink); }
 .tabs { margin: 0.5rem 0 1rem; border-bottom: 1px solid var(--line); }
-.session-head { display: flex; gap: 0.7rem; align-items: center; margin-top: 1rem; }
+.session-head { display: flex; gap: 0.7rem; align-items: center; margin-top: 1rem; flex-wrap: wrap; }
+.report-buttons { display: inline-flex; gap: 0.5rem; align-items: center; margin-left: auto; }
+.report-buttons button:not(.link) { padding: 0.25rem 0.7rem; font-size: 0.9rem; }
 footer { margin-top: 3rem; border-top: 1px solid var(--line); padding-top: 1rem; }
 
 .tokenbar { display: flex; gap: 0.7rem; align-items: end; padding: 0.6rem 0; font-size: 0.9rem; flex-wrap: wrap; }

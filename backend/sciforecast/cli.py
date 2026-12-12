@@ -78,7 +78,30 @@ def _parser() -> argparse.ArgumentParser:
     r.add_argument("--session", default=PILOT_SESSION_ID)
     r.add_argument("--source", default="fiche-v4", help="version de fiches à compléter (non modifiée)")
     r.add_argument("--target", default="fiche-v5", help="dossier de sortie")
+
+    rp = sub.add_parser("report", help="J6 : rapport final de la session en PDF")
+    rp.add_argument("--session", default=PILOT_SESSION_ID)
+    rp.add_argument("--fiches", default=None, help="version de fiches (défaut : REFERENCE_FICHES_VERSION)")
+    rp.add_argument("--out", default=None, help="fichier PDF (défaut : data/reports/rapport-<session>.pdf)")
     return p
+
+
+def _report(args: argparse.Namespace, settings: Settings) -> int:
+    from pathlib import Path
+
+    from .config import REFERENCE_FICHES_VERSION
+    from .report.pdf import build_pdf
+
+    try:
+        pdf = build_pdf(settings.sciforecast_data_dir, args.session, args.fiches or REFERENCE_FICHES_VERSION)
+    except (ValueError, FileNotFoundError) as exc:
+        print(f"Rapport impossible : {exc}", file=sys.stderr)
+        return 2
+    out = Path(args.out) if args.out else settings.sciforecast_data_dir / "reports" / f"rapport-{args.session}.pdf"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(pdf)
+    print(f"Rapport écrit : {out} ({len(pdf) // 1024} Ko)")
+    return 0
 
 
 def _engine(settings: Settings):
@@ -193,6 +216,8 @@ def main(argv: list[str] | None = None) -> int:
         return _trends(args, settings)
     if args.command == "keywords":
         return _keywords(args, settings)
+    if args.command == "report":
+        return _report(args, settings)
     return _collect(args, settings)
 
 
