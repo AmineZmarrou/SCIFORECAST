@@ -48,8 +48,9 @@ export interface Health { status: string; version: string; auth_required: boolea
 export interface SessionSummary { id: string; query: string; status: string; started_at: string; retained: number }
 export interface Job {
   id: string; kind: string; status: string; session_id: string | null; created_at: string;
-  finished_at: string | null; errors: string[]; cancel_requested: boolean;
+  finished_at: string | null; errors: string[]; cancel_requested: boolean; progress?: string[];
 }
+export type PipelineStep = "ingest" | "fiches" | "synthesis";
 export interface Paper {
   rank: number; openalex_id: string; doi: string | null; title: string; publication_year: number;
   authors?: string[]; venue: string | null; access_status: string; license: string | null;
@@ -122,5 +123,7 @@ export const api = {
   synthesis: (id: string) => request<SynthesisResponse>(`/sessions/${id}/synthesis`),
   forecasts: (id: string) => request<ForecastsResponse>(`/sessions/${id}/forecasts`),
   report: (id: string) => request<Record<string, any>>(`/sessions/${id}/report`),
+  pipeline: (id: string, steps: PipelineStep[], ingest_limit: number, fiches_limit: number) =>
+    request<Job>(`/sessions/${id}/pipeline`, { method: "POST", body: JSON.stringify({ steps, ingest_limit, fiches_limit }) }),
   reportPdf: async (id: string) => (await send(`/sessions/${id}/report.pdf`)).blob(),
 };

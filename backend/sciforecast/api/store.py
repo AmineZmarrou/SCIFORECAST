@@ -68,8 +68,19 @@ class Store:
             return found[0]
         raise HTTPException(404, "article introuvable")
 
+    def fiches_version_for(self, session_id: str) -> str:
+        """Version de référence (auditée) si elle existe pour la session, sinon la version du prompt courant
+        (sessions traitées depuis l'API, non auditées)."""
+        from ..analysis.fiche import PROMPT_VERSION
+
+        root = self.data / "fiches" / check_session_id(session_id)
+        if (root / self.fiches_version).is_dir() or not (root / PROMPT_VERSION).is_dir():
+            return self.fiches_version
+        return PROMPT_VERSION
+
     def fiche(self, session_id: str, paper_id: str) -> dict | None:
-        path = self.data / "fiches" / check_session_id(session_id) / self.fiches_version / f"{check_paper_id(paper_id)}.json"
+        version = self.fiches_version_for(session_id)
+        path = self.data / "fiches" / check_session_id(session_id) / version / f"{check_paper_id(paper_id)}.json"
         return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
 
     def synthesis(self, session_id: str) -> dict:

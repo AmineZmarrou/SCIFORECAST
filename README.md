@@ -32,6 +32,7 @@ docker compose ps                   # les trois services doivent être « health
 | `GET /sessions/{id}/forecasts` | Tendances, comparaison à la baseline, prévision, mots-clés |
 | `GET /sessions/{id}/report` | Rapport assemblé (JSON) |
 | `GET /sessions/{id}/report.pdf` | Rapport final (PDF) |
+| `POST /sessions/{id}/pipeline` | Ingestion, fiches, synthèse (job annulable entre étapes ; sessions auditées figées) |
 
 Exemple :
 
@@ -60,7 +61,7 @@ python -m sciforecast.cli report --session <id>   # écrit data/reports/rapport-
 
 Le rapport contient les paramètres et la source interrogée, le corpus et les exclusions, la synthèse, les tendances et la prévision, les limites, les fiches avec leurs citations (tronquées) et la bibliographie. Chaque partie indique son statut de validation (audit humain ou « non auditée ») ; une partie pas encore produite est annoncée comme telle. La table des statuts est `VALIDATION` dans `backend/sciforecast/report/pdf.py`, mise à jour à la main après chaque audit.
 
-Les étapes lourdes (ingestion, fiches, synthèse, tendances) se lancent pour l'instant en ligne de commande (`python -m sciforecast.cli <commande> --help`). Le sujet étudié est un profil (`--topic`, voir `backend/sciforecast/topics.py`) ; le pilote est la XAI.
+L'onglet « Traitements » d'une session lance l'ingestion, les fiches et la synthèse. Les résultats produits ainsi ne sont pas audités. La session pilote et toute session dont les fiches ont été auditées sont figées (refus 409). Les tendances et mots-clés se calculent en ligne de commande (`python -m sciforecast.cli <commande> --help`). L'index Qdrant local ne supporte qu'un processus à la fois : ne lancez pas `ingest` en ligne de commande pendant qu'un traitement tourne dans Docker. Le sujet étudié est un profil (`--topic`, voir `backend/sciforecast/topics.py`) ; le pilote est la XAI.
 
 ## 1. Le problème
 

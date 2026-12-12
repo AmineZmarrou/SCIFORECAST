@@ -46,7 +46,7 @@ export default function SearchPage() {
       <h1>Nouvelle recherche</h1>
       <p className="muted">
         Collecte OpenAlex (F01 à F05) : filtres stricts, dédoublonnage, statut d'accès, provenance. L'analyse des
-        textes, les fiches et la synthèse se lancent ensuite en ligne de commande.
+        textes, les fiches et la synthèse se lancent ensuite depuis l'onglet « Traitements » de la session.
       </p>
       <form className="form" onSubmit={submit}>
         <label className="wide">

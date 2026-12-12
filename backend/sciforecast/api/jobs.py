@@ -23,7 +23,23 @@ class Job(BaseModel):
     created_at: datetime
     finished_at: datetime | None = None
     errors: list[str] = Field(default_factory=list)
+    progress: list[str] = Field(default_factory=list)  # étapes franchies (traitements en plusieurs étapes)
     cancel_requested: bool = False
+
+
+class JobControl:
+    """Passé au traitement : `control()` dit si l'annulation est demandée ; `control.progress(msg)` note une étape."""
+
+    def __init__(self, runner: "JobRunner", job_id: str) -> None:
+        self._runner, self._id = runner, job_id
+
+    def __call__(self) -> bool:
+        with self._runner._lock:
+            return self._runner._jobs[self._id].cancel_requested
+
+    def progress(self, message: str) -> None:
+        with self._runner._lock:
+            self._runner._jobs[self._id].progress.append(message[:300])
 
 
 class JobRunner:
@@ -65,9 +81,7 @@ class JobRunner:
         with self._lock:
             self._jobs[job.id] = job
 
-        def should_stop() -> bool:
-            with self._lock:
-                return self._jobs[job.id].cancel_requested
+        should_stop = JobControl(self, job.id)
 
         def run() -> None:
             try:

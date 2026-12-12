@@ -10,6 +10,7 @@
     GET  /sessions/{id}/forecasts      tendances et prévision
     GET  /sessions/{id}/report         rapport assemblé (JSON)
     GET  /sessions/{id}/report.pdf     rapport final (PDF)
+    POST /sessions/{id}/pipeline       ingestion, fiches, synthèse (asynchrone ; sessions auditées figées)
 
 Sécurité (NF01, NF08) :
 - si SCIFORECAST_API_TOKEN est défini, toutes les routes sauf /health exigent l'en-tête
@@ -21,7 +22,7 @@ Sécurité (NF01, NF08) :
 
 import hmac
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
@@ -29,7 +30,8 @@ from pydantic import BaseModel, Field
 
 from .. import __version__
 from ..collect import collect
-from ..config import REFERENCE_FICHES_VERSION, Settings, get_settings
+from ..analysis.fiche import PROMPT_VERSION
+from ..config import PILOT_SESSION_ID, REFERENCE_FICHES_VERSION, Settings, get_settings
 from ..connectors.openalex import OpenAlexClient, now_utc
 from ..export import export_corpus
 from ..models import SearchFilters
@@ -45,7 +47,26 @@ class SessionRequest(BaseModel):
     max_cost_usd: float | None = Field(None, ge=0, le=0.5)
 
 
-def create_app(settings: Settings | None = None, client_factory=None, wait_jobs: bool = False) -> FastAPI:
+Step = Literal["ingest", "fiches", "synthesis"]
+STEP_ORDER: tuple[Step, ...] = ("ingest", "fiches", "synthesis")
+STEP_LABELS = {"ingest": "téléchargement, extraction et indexation", "fiches": "fiches scientifiques",
+               "synthesis": "synthèse"}
+
+
+class PipelineRequest(BaseModel):
+    steps: list[Step] = Field(min_length=1, max_length=3)
+    ingest_limit: int = Field(40, ge=1, le=MAX_RESULTS_API)  # articles téléchargés, par rang
+    fiches_limit: int = Field(20, ge=1, le=20)                # fiches générées (quotas LLM gratuits)
+
+
+def default_step_runner(argv: list[str]) -> int:
+    from ..cli import main as cli_main  # import tardif : évite une dépendance circulaire au démarrage
+
+    return cli_main(argv)
+
+
+def create_app(settings: Settings | None = None, client_factory=None, wait_jobs: bool = False,
+               step_runner=None) -> FastAPI:
     settings = settings or get_settings()
     store = Store(settings.sciforecast_data_dir, REFERENCE_FICHES_VERSION)
     runner = JobRunner()
@@ -112,6 +133,43 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
         except RuntimeError as exc:
             raise HTTPException(409, str(exc))
 
+    run_step = step_runner or default_step_runner
+
+    @app.post("/sessions/{session_id}/pipeline", status_code=202, dependencies=protected)
+    def pipeline(session_id: str, req: PipelineRequest) -> Job:
+        """Ingestion, fiches et synthèse d'une session, dans l'ordre, en un traitement annulable entre étapes.
+
+        Les sessions dont les résultats ont été audités (pilote, fiches de référence) sont figées : refus 409.
+        """
+        store.session(session_id)  # 422 si identifiant invalide, 404 si session inconnue
+        if session_id == PILOT_SESSION_ID or (
+                settings.sciforecast_data_dir / "fiches" / session_id / REFERENCE_FICHES_VERSION).is_dir():
+            raise HTTPException(409, "session figée : ses résultats ont été audités et ne sont pas recalculés")
+        steps = [s for s in STEP_ORDER if s in req.steps]
+        if {"fiches", "synthesis"} & set(steps) and (settings.llm_api_key is None or not settings.llm_critic_model):
+            raise HTTPException(422, "fiches et synthèse demandent GROQ_API_KEY et un modèle relecteur dans .env")
+        argv = {"ingest": ["ingest", "--session", session_id, "--limit", str(req.ingest_limit)],
+                "fiches": ["fiches", "--session", session_id, "--limit", str(req.fiches_limit)],
+                "synthesis": ["synthesis", "--session", session_id, "--fiches", PROMPT_VERSION]}
+
+        def work(control):
+            for n, step in enumerate(steps, start=1):
+                if control():
+                    return "cancelled", [f"annulé avant l'étape {step}"]
+                control.progress(f"{n}/{len(steps)} {STEP_LABELS[step]} : en cours")
+                code = run_step(argv[step])
+                if code != 0:
+                    control.progress(f"{n}/{len(steps)} {STEP_LABELS[step]} : échec")
+                    return ("partial" if n > 1 else "failed"), [
+                        f"étape « {STEP_LABELS[step]} » en échec (code {code}) ; voir le journal du serveur"]
+                control.progress(f"{n}/{len(steps)} {STEP_LABELS[step]} : terminé")
+            return "completed", []
+
+        try:
+            return runner.submit("pipeline", session_id, work, wait=wait_jobs)
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc))
+
     @app.get("/research-sessions", dependencies=protected)
     def list_sessions() -> list[dict]:
         return store.sessions()
@@ -161,7 +219,7 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
         fiche = store.fiche(session_id, paper_id)
         return {"session_id": session_id, "paper": {k: paper.get(k) for k in ("openalex_id", "doi", "title",
                 "publication_year", "access_status", "landing_page_url")},
-                "fiches_version": store.fiches_version if fiche else None, "fiche": fiche,
+                "fiches_version": store.fiches_version_for(session_id) if fiche else None, "fiche": fiche,
                 "status": "disponible" if fiche else "aucune fiche générée pour cet article"}
 
     @app.get("/sessions/{session_id}/synthesis", dependencies=protected)
@@ -199,7 +257,7 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
     def report_pdf(session_id: str) -> Response:
         check_session_id(session_id)
         try:
-            pdf = build_pdf(settings.sciforecast_data_dir, session_id, REFERENCE_FICHES_VERSION)
+            pdf = build_pdf(settings.sciforecast_data_dir, session_id, store.fiches_version_for(session_id))
         except FileNotFoundError:
             raise HTTPException(404, "session introuvable")
         return Response(pdf, media_type="application/pdf", headers={

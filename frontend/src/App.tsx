@@ -7,6 +7,7 @@ import { useApi } from "./useApi";
 // Recharts est lourd : la page des graphiques n'est chargée que lorsqu'on l'ouvre.
 const ForecastsPage = lazy(() => import("./pages/ForecastsPage"));
 import PaperPage from "./pages/PaperPage";
+import PipelinePage from "./pages/PipelinePage";
 import PapersPage from "./pages/PapersPage";
 import SearchPage from "./pages/SearchPage";
 import SessionsPage from "./pages/SessionsPage";
@@ -52,6 +53,7 @@ function SessionLayout() {
     ["papers", "Articles"],
     ["synthesis", "Synthèse"],
     ["forecasts", "Tendances et prévision"],
+    ["pipeline", "Traitements"],
   ];
   return (
     <>
@@ -71,6 +73,7 @@ function SessionLayout() {
         <Route path="forecasts" element={
           <Suspense fallback={<Loading what="Chargement des graphiques" />}><ForecastsPage sessionId={sessionId} /></Suspense>
         } />
+        <Route path="pipeline" element={<PipelinePage sessionId={sessionId} />} />
         <Route path="*" element={<Navigate to="papers" replace />} />
       </Routes>
     </>
