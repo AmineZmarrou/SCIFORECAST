@@ -12,10 +12,11 @@ Plateforme intelligente de recherche scientifique, de fusion des connaissances e
 Prérequis : Docker Desktop lancé, un fichier `.env` complété à partir de `.env.example` (clés gratuites OpenAlex et Groq, mot de passe PostgreSQL, `SCIFORECAST_API_TOKEN`).
 
 ```powershell
-docker compose up -d --build        # PostgreSQL + API
-docker compose ps                   # les deux services doivent être « healthy »
+docker compose up -d --build        # PostgreSQL + API + interface web
+docker compose ps                   # les trois services doivent être « healthy »
 ```
 
+- **Interface web : http://127.0.0.1:8078** (saisir le jeton `SCIFORECAST_API_TOKEN` en haut de la page)
 - API : http://127.0.0.1:8077 ; documentation interactive : http://127.0.0.1:8077/docs
 - Toutes les routes sauf `/health` exigent l'en-tête `Authorization: Bearer <SCIFORECAST_API_TOKEN>`.
 - Les services n'écoutent que sur la machine locale (127.0.0.1). Les données restent dans `data/` (monté dans le conteneur).
@@ -39,6 +40,8 @@ Invoke-RestMethod http://127.0.0.1:8077/research-sessions -Headers $h
 ```
 
 ### Interface web (React)
+
+Dans Docker, elle est servie par nginx sur le port 8078, qui relaie `/api` vers l'API. Pour la modifier avec rechargement automatique :
 
 ```powershell
 cd frontend

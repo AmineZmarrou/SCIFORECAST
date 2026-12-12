@@ -39,5 +39,17 @@ services:
     volumes:
       - ./data:/data
 
+  web:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      # Interface web, uniquement sur la machine locale : http://127.0.0.1:8078
+      - "127.0.0.1:${SCIFORECAST_WEB_PORT:-8078}:8080"
+
 volumes:
   pgdata:

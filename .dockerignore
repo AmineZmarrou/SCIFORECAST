@@ -8,3 +8,5 @@ data
 **/*.egg-info
 backend/tests
 *.pdf
+**/node_modules
+frontend/dist
