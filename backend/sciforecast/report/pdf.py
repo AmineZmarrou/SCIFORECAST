@@ -94,6 +94,7 @@ def load_inputs(data_dir: Path, session_id: str, fiches_version: str) -> dict:
         "coverage": _read(data_dir / "synthesis" / session_id / "coverage.json"),
         "trends": trends,
         "keywords": _read(data_dir / "trends" / "keywords.json"),
+        "verification": _read(data_dir / "verification" / session_id / "verification.json"),
     }
 
 
@@ -130,6 +131,27 @@ def _corpus(d: dict) -> str:
     if d["duplicates"]:
         out += "<h3>Doublons</h3><ul>" + "".join(
             f"<li>{e(x['removed_id'])} → {e(x['kept_id'])} ({e(x['reason'])})</li>" for x in d["duplicates"]) + "</ul>"
+    return out + _verification(d)
+
+
+def _verification(d: dict) -> str:
+    v = d.get("verification")
+    out = "<h3>Contrôle des preuves (F16)</h3>"
+    if not v:
+        return out + "<p class='status'>Contrôle non lancé (python -m sciforecast.cli verify).</p>"
+    refs = v["references"]["counts"]
+    out += ("<p>Références contrôlées auprès de Crossref et doi.org : "
+            + e(" ; ".join(f"{k} {n}" for k, n in refs.items())) + ".</p>")
+    odd = [r for r in v["references"]["items"] if r["status"] in ("métadonnées différentes", "introuvable", "erreur")]
+    if odd:
+        out += "<ul>" + "".join(f"<li>{e(r['openalex_id'])} ({e(r['doi'])}) : {e(r['status'])} — {e(r['detail'])}</li>"
+                                for r in odd) + "</ul>"
+    out += (f"<p>Rétractations ou avis graves : {len(v['retractions'])}"
+            + (f" ({e(', '.join(v['retractions']))})" if v["retractions"] else "") + ".</p>")
+    sup = v["support"]["counts"]
+    out += (f"<p>Soutien textuel des affirmations ({e(v['fiches_version'])}), revérifié par le code : "
+            + e(" ; ".join(f"{k} {n}" for k, n in sup.items())) + ". Identifiants de la synthèse sans affirmation : "
+            + e(", ".join(v["synthesis_unknown_ids"]) or "aucun") + ".</p>")
     return out
 
 

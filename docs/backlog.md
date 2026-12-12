@@ -22,7 +22,7 @@ Statuts : À faire, En cours, Fait (code + tests), Validé (démontré au jalon)
 | F13 | Indicateurs temporels normalisés, années incomplètes signalées | P0 | J4 | À faire | |
 | F14 | Modèles comparés à une baseline, pas d'extrapolation sans historique | P0 | J4 | À faire | |
 | F15 | Scénarios datés, traçables, falsifiables | P0 | J4 | À faire | |
-| F16 | Vérification des références, du soutien textuel, des rétractations | P0 | J5 | À faire | |
+| F16 | Vérification des références, du soutien textuel, des rétractations | P0 | J5 | Partiel | références, rétractations, soutien faits ; contre-preuves non (docs/J5_controle_preuves.md) |
 | F17 | Backtesting avec coupures 2020, 2021, 2022 | P0 | J5 | Partiel | 2022 évaluée ; 2020 et 2021 sous le garde-fou F14 ; T05 atteint avec 2022-2024 (docs/J5_rapport.md) |
 
 ## Exigences non fonctionnelles

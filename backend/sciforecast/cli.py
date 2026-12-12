@@ -81,11 +81,80 @@ def _parser() -> argparse.ArgumentParser:
 
     sub.add_parser("backtest", help="J5 : tests historiques de la procédure (coupures 2020-2024, F17)")
 
+    vf = sub.add_parser("verify", help="J5 : contrôle des preuves (références, rétractations, soutien textuel, F16)")
+    vf.add_argument("--session", default=PILOT_SESSION_ID)
+    vf.add_argument("--fiches", default=None, help="version de fiches (défaut : REFERENCE_FICHES_VERSION)")
+
     rp = sub.add_parser("report", help="J6 : rapport final de la session en PDF")
     rp.add_argument("--session", default=PILOT_SESSION_ID)
     rp.add_argument("--fiches", default=None, help="version de fiches (défaut : REFERENCE_FICHES_VERSION)")
     rp.add_argument("--out", default=None, help="fichier PDF (défaut : data/reports/rapport-<session>.pdf)")
     return p
+
+
+def _verify(args: argparse.Namespace, settings: Settings) -> int:
+    from .analysis.fiche import Fiche
+    from .config import REFERENCE_FICHES_VERSION
+    from .documents.ingest import load_chunks
+    from .verify.references import RegistryClient, check_reference
+    from .verify.support import check_fiche, check_synthesis_ids
+
+    data = settings.sciforecast_data_dir
+    corpus = data / "corpus" / args.session
+    if not (corpus / "papers.json").exists():
+        print(f"Session introuvable : {corpus}", file=sys.stderr)
+        return 2
+    papers = json.loads((corpus / "papers.json").read_text(encoding="utf-8"))
+    with RegistryClient(data / "cache" / "registry", settings.openalex_mailto) as client:
+        refs = []
+        for i, p in enumerate(sorted(papers, key=lambda p: p.get("rank", 0)), start=1):
+            refs.append(check_reference(p, client))
+            if i % 20 == 0:
+                print(f"  références vérifiées : {i}/{len(papers)}", flush=True)
+
+    version = args.fiches or REFERENCE_FICHES_VERSION
+    fiches_dir = data / "fiches" / args.session / version
+    support, missing_ids = [], []
+    if fiches_dir.is_dir():
+        chunks = load_chunks(data / "documents" / args.session)
+        fiches = [Fiche.model_validate_json(p.read_text(encoding="utf-8")) for p in sorted(fiches_dir.glob("*.json"))]
+        for f in fiches:
+            support += check_fiche(f, chunks.get(f.paper_id, []))
+        syn_path = data / "synthesis" / args.session / "synthesis.json"
+        if syn_path.exists():
+            missing_ids = check_synthesis_ids(json.loads(syn_path.read_text(encoding="utf-8")),
+                                              {s["claim_id"] for s in support})
+
+    statuses = Counter(r.status for r in refs)
+    flagged = [r for r in refs if r.retraction_flag]
+    other_notices = [r for r in refs if r.notices and not r.retraction_flag]
+    result = {"session_id": args.session, "fiches_version": version,
+              "references": {"counts": dict(statuses), "items": [dict(r.model_dump(), retraction_flag=r.retraction_flag)
+                                                                  for r in refs]},
+              "retractions": [r.openalex_id for r in flagged],
+              "support": {"counts": dict(Counter(s["status"] for s in support)), "items": support},
+              "synthesis_unknown_ids": missing_ids}
+    out = data / "verification" / args.session
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "verification.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    print(f"Références ({len(refs)}) : {dict(statuses)}")
+    for r in refs:
+        if r.status in ("métadonnées différentes", "introuvable", "erreur"):
+            print(f"  {r.status} : {r.openalex_id} {r.doi} — {r.detail}")
+    print(f"Rétractations ou avis graves : {len(flagged)} " + ", ".join(
+        f"{r.openalex_id} ({'OpenAlex' if r.openalex_retracted else ''}{' ' if r.openalex_retracted and r.notices else ''}"
+        f"{', '.join(n['type'] for n in r.notices)})" for r in flagged))
+    if other_notices:
+        print(f"Autres avis (corrections) : " + ", ".join(f"{r.openalex_id} ({', '.join(n['type'] for n in r.notices)})"
+                                                   for r in other_notices))
+    print(f"Soutien textuel ({version}) : {dict(Counter(s['status'] for s in support))}")
+    for s in support:
+        if s["status"] != "soutenue":
+            print(f"  à revoir : {s['claim_id']} ({s['field']}) — {s['problem']}")
+    print(f"Identifiants de la synthèse sans affirmation : {missing_ids or 'aucun'}")
+    print(f"Résultats : {out / 'verification.json'}")
+    return 0
 
 
 def _backtest(settings: Settings) -> int:
@@ -270,6 +339,8 @@ def main(argv: list[str] | None = None) -> int:
         return _report(args, settings)
     if args.command == "backtest":
         return _backtest(settings)
+    if args.command == "verify":
+        return _verify(args, settings)
     return _collect(args, settings)
 
 

@@ -62,5 +62,5 @@ Avec 3 années minimum, les coupures 2020 et 2021 deviennent prévisibles :
 
 ## Ce qui reste de J5
 
-- **F16, contrôle des preuves** : en partie fait (citations vérifiées dans le texte en J2, articles rétractés signalés dans la collecte et le rapport). Il reste à vérifier que chaque référence existe (DOI résolu) et à chercher des contre-preuves.
+- **F16, contrôle des preuves** : fait pour les références, les rétractations et le soutien textuel (`docs/J5_controle_preuves.md`) ; la recherche de contre-preuves reste à faire.
 - **Workflow LangGraph (V2)** : non commencé.

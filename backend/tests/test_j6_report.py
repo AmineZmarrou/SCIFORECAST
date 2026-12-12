@@ -65,6 +65,17 @@ def test_missing_parts_and_statuses_are_announced(data):
     assert "Aucune fiche n'a été produite" in html_unaudited
 
 
+def test_verification_section(data):
+    assert "Contrôle non lancé" in build_html(load_inputs(data, SID, "fiche-v5"))
+    write(data / "verification" / SID / "verification.json", {
+        "fiches_version": "fiche-v5", "retractions": [], "synthesis_unknown_ids": [],
+        "references": {"counts": {"vérifiée": 1, "introuvable": 1}, "items": [
+            {"openalex_id": "W2", "doi": "10.1/<b>", "status": "introuvable", "detail": "inconnu"}]},
+        "support": {"counts": {"soutenue": 1}}})
+    html = build_html(load_inputs(data, SID, "fiche-v5"))
+    assert "vérifiée 1 ; introuvable 1" in html and "10.1/&lt;b&gt;" in html and "soutenue 1" in html
+
+
 def test_unaudited_synthesis_is_flagged(data):
     write(data / "synthesis" / SID / "synthesis.json", {"version": "synthesis-v7", "themes": []})
     assert "Version synthesis-v7 : non auditée" in build_html(load_inputs(data, SID, "fiche-v5"))
