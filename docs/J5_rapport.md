@@ -33,7 +33,7 @@ Indicateur : part annuelle des travaux XAI dans l'IA (`xai_in_ai / ai`, série d
 | holt_damped (fixe) | 5 | 16,5 % | 15,2 % |
 | log_linear (fixe) | 5 | 50,5 % | 69,1 % |
 
-Toutes les méthodes **sous-estiment** la croissance : chaque valeur prévue est inférieure à la valeur observée.
+La procédure, la baseline et `drift` **sous-estiment** la croissance à chaque prévision (5 sur 5). `log_linear` surestime 4 fois sur 5, et `holt_damped` sous-estime 3 fois et surestime 2 fois.
 
 ## Intervalles d'incertitude
 
