@@ -17,6 +17,20 @@ services:
       timeout: 3s
       retries: 10
 
+  qdrant:
+    # Serveur d'index vectoriel : plusieurs processus peuvent l'utiliser en même temps (le mode fichier local non).
+    image: qdrant/qdrant:v1.20.0
+    restart: unless-stopped
+    ports:
+      # Exposé uniquement sur la machine locale (tableau de bord : http://127.0.0.1:6333/dashboard)
+      - "127.0.0.1:${QDRANT_PORT:-6333}:6333"
+    volumes:
+      - qdrantdata:/qdrant/storage
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/6333 && printf \"GET /readyz HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q \"200\" <&3'"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
   api:
     build:
       context: .
@@ -25,12 +39,15 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      qdrant:
+        condition: service_healthy
     # Clés OpenAlex / Groq lues dans .env (jamais copiées dans l'image, voir .dockerignore).
     env_file: .env
     environment:
       # Dans le conteneur, la base s'appelle « postgres » (et non 127.0.0.1).
       SCIFORECAST_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-sciforecast}
       SCIFORECAST_DATA_DIR: /data
+      SCIFORECAST_QDRANT_URL: http://qdrant:6333
       SCIFORECAST_API_HOST: 0.0.0.0
       # Le conteneur écoute sur toutes ses interfaces : un jeton est obligatoire (l'API refuse sinon).
       SCIFORECAST_API_TOKEN: ${SCIFORECAST_API_TOKEN:?SCIFORECAST_API_TOKEN manquant dans .env}
@@ -53,3 +70,4 @@ services:
 
 volumes:
   pgdata:
+  qdrantdata:

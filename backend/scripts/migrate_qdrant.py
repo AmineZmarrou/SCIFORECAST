@@ -26,4 +26,6 @@ while True:
         break
 n_src, n_dst = src.count(COLLECTION, exact=True).count, dst.count(COLLECTION, exact=True).count
 print(f"copiés : {copied} | local : {n_src} | serveur : {n_dst}")
+src.close()
+dst.close()
 raise SystemExit(0 if n_src == n_dst else 1)
