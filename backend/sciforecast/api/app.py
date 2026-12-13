@@ -243,7 +243,13 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
                     return "cancelled", [f"annulé avant l'étape {step}"]
                 control.progress(f"{n}/{len(steps)} {STEP_LABELS[step]} : en cours")
                 try:
-                    res = run_trends() if step == "trends" else run_step(argv[step])
+                    if step == "trends":
+                        res = run_trends()
+                    elif step == "ingest" and settings.rag_service_url:  # rag-service
+                        res = call_service(rag_breaker, "rag", settings.rag_service_url, f"/ingest/{session_id}",
+                                           json={"limit": req.ingest_limit})
+                    else:
+                        res = run_step(argv[step])
                 except Exception as exc:  # noqa: BLE001 - échec d'une étape : rapporté, le serveur continue
                     res = (1, f"{type(exc).__name__} : {str(exc)[:200]}")
                 code, err = res if isinstance(res, tuple) else (res, "")
@@ -351,6 +357,7 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
 
     forecast_breaker = CircuitBreaker("forecast")
     collection_breaker = CircuitBreaker("collection")
+    rag_breaker = CircuitBreaker("rag")
 
     def call_service(breaker, name: str, base_url: str, path: str, **kwargs) -> tuple[int, str]:
         """Étape d'un traitement long confiée à un service : (code, messages d'erreur), comme une commande."""

@@ -9,7 +9,7 @@ Cible : Traefik devant deux orchestrateurs FastAPI, qui appellent sept services 
 | 1. Qdrant en serveur Docker | fait | service `qdrant`, index migré (6 646 fragments), recherches équivalentes à l'index local (`scripts/compare_qdrant.py`) |
 | 2. État des traitements partagé | fait | table PostgreSQL `api_jobs`, verrou consultatif « un traitement à la fois », annulation entre instances, battement (« interrupted » après 60 s sans battement) |
 | 3. Traefik | fait | nginx → Traefik → orchestrateur ; contrôle de santé ; configuration par fichier (`traefik/dynamic.yml`), sans accès au socket Docker |
-| 4. Services métier | en cours | `report`, `forecast` et `collection` faits ; suivants : rag, analysis, synthesis |
+| 4. Services métier | en cours | `report`, `forecast`, `collection` et `rag` faits ; suivants : analysis, synthesis |
 | 5. Deux orchestrateurs, répartition de charge | à faire | après l'étape 4 |
 
 ## Services
@@ -20,7 +20,7 @@ Cible : Traefik devant deux orchestrateurs FastAPI, qui appellent sept services 
 | `report` | `report/` | 8090 | `/data` en lecture seule, aucune clé externe | fait |
 | `forecast` | `trends/` | 8091 | clé OpenAlex seule ; corpus en lecture seule, écrit `data/trends` | fait |
 | `collection` | `collect.py`, `connectors/` | 8092 | clé OpenAlex, PostgreSQL ; écrit `data/corpus` et le cache ; annulation lue dans `api_jobs` | fait |
-| `rag` | `documents/`, `index/` | — | Qdrant, PDF ouverts ; seul service à charger les modèles d'embeddings | à faire |
+| `rag` | `documents/`, `index/` | 8093 | Qdrant, clé OpenAlex (liens PDF) ; seul service à charger les modèles (~370 Mo) ; routes `/ingest`, `/search`, `/embed` | fait |
 | `analysis` | `analysis/` | — | Groq, rag | à faire |
 | `synthesis` | `synthesis/` | — | Groq | à faire |
 

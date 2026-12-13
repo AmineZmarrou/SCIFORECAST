@@ -399,6 +399,27 @@ def _open_index(settings: Settings):
                       settings.qdrant_url)
 
 
+def _search_index(settings: Settings):
+    """Index pour la recherche seule (fiches) : rag-service s'il est configuré (aucun modèle chargé ici)."""
+    if settings.rag_service_url:
+        from .index.remote import RemoteIndex
+
+        return RemoteIndex(settings.rag_service_url,
+                           settings.internal_token.get_secret_value() if settings.internal_token else None)
+    return _open_index(settings)
+
+
+def _dense_embedder(settings: Settings):
+    if settings.rag_service_url:
+        from .index.remote import RemoteDense
+
+        return RemoteDense(settings.rag_service_url,
+                           settings.internal_token.get_secret_value() if settings.internal_token else None)
+    from .index.qdrant_index import FastEmbedDense
+
+    return FastEmbedDense(settings.embedding_model, settings.sciforecast_data_dir / "models")
+
+
 def _ingest(args: argparse.Namespace, settings: Settings) -> int:
     from .documents.fetch import make_http_client
     from .documents.ingest import ingest_session, load_papers
@@ -482,7 +503,7 @@ def _fiches(args: argparse.Namespace, settings: Settings) -> int:
     # Un dossier par version du prompt : les fiches d'une version auditée ne sont jamais écrasées.
     out = data / "fiches" / args.session / PROMPT_VERSION
     out.mkdir(parents=True, exist_ok=True)
-    index = _open_index(settings)
+    index = _search_index(settings)
     kept_total = proposed_total = failures = 0
     key = settings.llm_api_key.get_secret_value() if settings.llm_api_key else None
     critic = (LLMClient(settings.llm_base_url, settings.llm_critic_model, key, settings.llm_timeout_s,
@@ -533,7 +554,6 @@ def _fiches(args: argparse.Namespace, settings: Settings) -> int:
 
 def _synthesis(args: argparse.Namespace, settings: Settings) -> int:
     from .config import REFERENCE_FICHES_VERSION
-    from .index.qdrant_index import FastEmbedDense
     from .llm.client import LLMClient, LLMError
     from .synthesis.claims import load_claims
     from .synthesis.cluster import content_text, find_duplicates
@@ -549,7 +569,7 @@ def _synthesis(args: argparse.Namespace, settings: Settings) -> int:
         print("GROQ_API_KEY et un modèle relecteur sont nécessaires.", file=sys.stderr)
         return 2
     claims = load_claims(fiches_dir)
-    embedder = FastEmbedDense(settings.embedding_model, data / "models")
+    embedder = _dense_embedder(settings)
     duplicates = find_duplicates(claims, embedder.embed_documents([content_text(c.statement) for c in claims]))
     key = settings.llm_api_key.get_secret_value()
     try:
