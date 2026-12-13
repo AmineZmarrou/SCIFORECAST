@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, ApiError, type Job, type PipelineStep } from "../api";
 import { Badge, ErrorBox } from "../components";
 
-const DONE = ["completed", "partial", "failed", "cancelled"];
+const DONE = ["completed", "partial", "failed", "cancelled", "interrupted"];
 const STEPS: [PipelineStep, string, string][] = [
   ["ingest", "Ingestion", "téléchargement des textes ouverts, extraction, découpage, index de recherche"],
   ["fiches", "Fiches", "une fiche par article, chaque affirmation vérifiée contre le texte (LLM gratuit Groq)"],

@@ -136,7 +136,7 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
                step_runner=None) -> FastAPI:
     settings = settings or get_settings()
     store = Store(settings.sciforecast_data_dir, REFERENCE_FICHES_VERSION)
-    runner = JobRunner()
+    runner = JobRunner(settings.sciforecast_data_dir / "jobs")  # état des traitements conservé sur disque
     app = FastAPI(title="SciForecast AI", version=__version__,
                   description="Recherche scientifique, synthèse et prospective fondées sur les preuves.")
     token = settings.api_token.get_secret_value() if settings.api_token else None

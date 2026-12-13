@@ -4,7 +4,7 @@ import { api, ApiError, type Job, type SearchFilters } from "../api";
 import { Badge, ErrorBox } from "../components";
 
 const TYPES = ["article", "preprint", "review"];
-const DONE = ["completed", "partial", "failed", "cancelled"];
+const DONE = ["completed", "partial", "failed", "cancelled", "interrupted"];
 
 export default function SearchPage() {
   const [f, setF] = useState<SearchFilters>({
