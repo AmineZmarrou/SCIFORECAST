@@ -43,6 +43,8 @@ services:
         condition: service_healthy
       forecast:
         condition: service_healthy
+      collection:
+        condition: service_healthy
       postgres:
         condition: service_healthy
       qdrant:
@@ -56,6 +58,7 @@ services:
       SCIFORECAST_QDRANT_URL: http://qdrant:6333
       SCIFORECAST_REPORT_URL: http://report:8090
       SCIFORECAST_FORECAST_URL: http://forecast:8091
+      SCIFORECAST_COLLECTION_URL: http://collection:8092
       SCIFORECAST_API_HOST: 0.0.0.0
       # Le conteneur écoute sur toutes ses interfaces : un jeton est obligatoire (l'API refuse sinon).
       SCIFORECAST_API_TOKEN: ${SCIFORECAST_API_TOKEN:?SCIFORECAST_API_TOKEN manquant dans .env}
@@ -102,6 +105,31 @@ services:
       - ./data/trends:/data/trends
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8091/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+  collection:
+    # collection-service : collecte OpenAlex, export, enregistrement en base. Clés : OpenAlex et base.
+    # Écrit data/corpus et le cache OpenAlex. Aucun port publié.
+    image: sciforecast-backend:local
+    restart: unless-stopped
+    depends_on:
+      report:
+        condition: service_healthy   # report construit l'image partagée
+      postgres:
+        condition: service_healthy
+    command: ["uvicorn", "sciforecast.services.collection:create_app", "--factory", "--host", "0.0.0.0", "--port", "8092"]
+    environment:
+      SCIFORECAST_DATA_DIR: /data
+      SCIFORECAST_INTERNAL_TOKEN: ${SCIFORECAST_INTERNAL_TOKEN:?SCIFORECAST_INTERNAL_TOKEN manquant dans .env}
+      SCIFORECAST_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-sciforecast}
+      OPENALEX_API_KEY: ${OPENALEX_API_KEY:-}
+      OPENALEX_MAILTO: ${OPENALEX_MAILTO:-}
+    volumes:
+      - ./data/corpus:/data/corpus
+      - ./data/cache:/data/cache
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8092/health', timeout=4)"]
       interval: 15s
       timeout: 5s
       retries: 5

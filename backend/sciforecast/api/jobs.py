@@ -40,6 +40,10 @@ class JobControl:
     def __init__(self, runner: "JobRunner", job_id: str) -> None:
         self._runner, self._id = runner, job_id
 
+    @property
+    def job_id(self) -> str:
+        return self._id
+
     def __call__(self) -> bool:
         with self._runner._lock:
             return self._runner._jobs[self._id].cancel_requested

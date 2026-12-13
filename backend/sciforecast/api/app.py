@@ -32,11 +32,9 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from .. import __version__
-from ..collect import collect
 from ..analysis.fiche import PROMPT_VERSION
 from ..config import PILOT_SESSION_ID, REFERENCE_FICHES_VERSION, Settings, get_settings
 from ..connectors.openalex import OpenAlexClient, now_utc
-from ..export import export_corpus
 from ..models import SearchFilters
 from ..report.pdf import build_pdf
 from .jobs import Job, JobRunner
@@ -180,22 +178,25 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
         budget = req.max_cost_usd if req.max_cost_usd is not None else settings.max_cost_usd_per_session
         session_id = now_utc().strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:6]
 
-        def work(should_stop):
-            with make_client() as client:
-                result = collect(req.filters, client, max_cost_usd=budget, should_stop=should_stop,
-                                 session_id=session_id)
-            export_corpus(result, settings.sciforecast_data_dir / "corpus")
-            errors = list(result.session.errors)
-            if settings.database_url is not None:  # base optionnelle : l'export fichiers reste la référence
+        def work(control):
+            if settings.collection_service_url:  # collection-service ; l'annulation est lue dans api_jobs
                 try:
-                    from ..storage.db import init_db, make_engine, save_collection
+                    r = call_from_thread("collection", settings.collection_service_url, internal_token,
+                                         collection_breaker, "POST", "/collect", transport=service_transport,
+                                         json={"session_id": session_id, "job_id": getattr(control, "job_id", None),
+                                               "filters": req.filters.model_dump(mode="json"),
+                                               "max_cost_usd": budget})
+                except ServiceUnavailable as exc:
+                    return "failed", [str(exc)]
+                if r.status_code != 200:
+                    return "failed", [f"service « collection » : HTTP {r.status_code} {r.text[:200]}"]
+                body = r.json()
+                return body["status"], list(body.get("errors") or [])
+            from ..collection_run import run_collection
 
-                    engine = make_engine(settings.database_url.get_secret_value())
-                    init_db(engine)
-                    save_collection(engine, result)
-                except Exception as exc:  # noqa: BLE001 - l'erreur est rapportée dans le job, sans l'URL
-                    errors.append(f"enregistrement en base impossible ({type(exc).__name__}) ; export fichiers fait")
-            return result.session.status, errors
+            return run_collection(req.filters, session_id, budget, settings.sciforecast_data_dir, make_client,
+                                  settings.database_url.get_secret_value() if settings.database_url else None,
+                                  control)
 
         try:
             return runner.submit("collect", session_id, work, wait=wait_jobs)
@@ -349,6 +350,7 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
     from ..services.common import CircuitBreaker, ServiceUnavailable, call_from_thread
 
     forecast_breaker = CircuitBreaker("forecast")
+    collection_breaker = CircuitBreaker("collection")
 
     def call_service(breaker, name: str, base_url: str, path: str, **kwargs) -> tuple[int, str]:
         """Étape d'un traitement long confiée à un service : (code, messages d'erreur), comme une commande."""

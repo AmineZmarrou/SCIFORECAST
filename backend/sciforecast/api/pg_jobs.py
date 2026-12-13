@@ -51,6 +51,10 @@ class PgJobControl:
     def __init__(self, runner: "PgJobRunner", job_id: str) -> None:
         self._runner, self._id = runner, job_id
 
+    @property
+    def job_id(self) -> str:
+        return self._id
+
     def __call__(self) -> bool:
         job = self._runner._fetch(self._id)
         return bool(job and job.cancel_requested)

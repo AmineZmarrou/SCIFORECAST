@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     # Adresse d'un service ; vide = module appelé directement dans l'orchestrateur (monolithe).
     report_service_url: str | None = Field(None, validation_alias="SCIFORECAST_REPORT_URL")
     forecast_service_url: str | None = Field(None, validation_alias="SCIFORECAST_FORECAST_URL")
+    collection_service_url: str | None = Field(None, validation_alias="SCIFORECAST_COLLECTION_URL")
 
     # --- LLM (API compatible OpenAI : Groq par défaut, Ollama possible) ---------
     # Ollama local : LLM_BASE_URL=http://localhost:11434/v1 et LLM_MODEL=qwen3:4b
