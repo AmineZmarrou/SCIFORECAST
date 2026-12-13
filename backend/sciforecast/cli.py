@@ -395,7 +395,8 @@ def _profile(args: argparse.Namespace):
 def _open_index(settings: Settings):
     from .index.qdrant_index import open_index
 
-    return open_index(settings.sciforecast_data_dir, settings.embedding_model, settings.sparse_model)
+    return open_index(settings.sciforecast_data_dir, settings.embedding_model, settings.sparse_model,
+                      settings.qdrant_url)
 
 
 def _ingest(args: argparse.Namespace, settings: Settings) -> int:

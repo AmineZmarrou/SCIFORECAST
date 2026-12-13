@@ -33,6 +33,10 @@ class Settings(BaseSettings):
 
     sciforecast_data_dir: Path = REPO_ROOT / "data"
 
+    # Serveur Qdrant (ex. http://qdrant:6333 dans Docker). Vide : mode local, fichiers dans data/qdrant
+    # (un seul processus à la fois).
+    qdrant_url: str | None = Field(None, validation_alias="SCIFORECAST_QDRANT_URL")
+
     # --- API (J6) -------------------------------------------------------------------
     # Écoute locale par défaut. Dans Docker : 0.0.0.0, avec un jeton obligatoire.
     api_host: str = Field("127.0.0.1", validation_alias="SCIFORECAST_API_HOST")

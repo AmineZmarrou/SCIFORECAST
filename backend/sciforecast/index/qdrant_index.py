@@ -143,7 +143,12 @@ def _paper_filter(paper_ids: list[str]) -> models.Filter:
     return models.Filter(must=[models.FieldCondition(key="paper_id", match=models.MatchAny(any=paper_ids))])
 
 
-def open_index(data_dir: Path, embedding_model: str, sparse_model: str) -> ChunkIndex:
+def make_client(data_dir: Path, url: str | None = None) -> QdrantClient:
+    """Serveur Qdrant si `url` est donnée (plusieurs processus possibles), sinon mode local sur disque."""
+    return QdrantClient(url=url, timeout=60) if url else QdrantClient(path=str(data_dir / "qdrant"))
+
+
+def open_index(data_dir: Path, embedding_model: str, sparse_model: str, url: str | None = None) -> ChunkIndex:
     cache = data_dir / "models"
-    client = QdrantClient(path=str(data_dir / "qdrant"))
+    client = make_client(data_dir, url)
     return ChunkIndex(client, FastEmbedDense(embedding_model, cache), FastEmbedSparse(sparse_model, cache))
