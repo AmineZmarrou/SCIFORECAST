@@ -133,10 +133,20 @@ def default_step_runner(argv: list[str]) -> tuple[int, str]:
 
 
 def create_app(settings: Settings | None = None, client_factory=None, wait_jobs: bool = False,
-               step_runner=None) -> FastAPI:
+               step_runner=None, job_runner=None) -> FastAPI:
     settings = settings or get_settings()
     store = Store(settings.sciforecast_data_dir, REFERENCE_FICHES_VERSION)
-    runner = JobRunner(settings.sciforecast_data_dir / "jobs")  # état des traitements conservé sur disque
+    if job_runner is not None:
+        runner = job_runner
+    elif settings.database_url is not None:
+        # Plusieurs instances possibles : état et verrou « un traitement à la fois » partagés dans PostgreSQL.
+        from ..storage.db import make_engine
+        from .pg_jobs import PgJobRunner
+
+        runner = PgJobRunner(make_engine(settings.database_url.get_secret_value()),
+                             import_dir=settings.sciforecast_data_dir / "jobs")
+    else:
+        runner = JobRunner(settings.sciforecast_data_dir / "jobs")  # une instance : état sur disque
     app = FastAPI(title="SciForecast AI", version=__version__,
                   description="Recherche scientifique, synthèse et prospective fondées sur les preuves.")
     token = settings.api_token.get_secret_value() if settings.api_token else None
