@@ -1,0 +1,38 @@
+# Architecture : passage progressif aux microservices
+
+Cible : Traefik devant deux orchestrateurs FastAPI, qui appellent sept services métier en HTTP (httpx.AsyncClient, DNS Docker, disjoncteur). Chaque étape garde l'application utilisable et testée.
+
+## État
+
+| Étape | État | Détail |
+|---|---|---|
+| 1. Qdrant en serveur Docker | fait | service `qdrant`, index migré (6 646 fragments), recherches équivalentes à l'index local (`scripts/compare_qdrant.py`) |
+| 2. État des traitements partagé | fait | table PostgreSQL `api_jobs`, verrou consultatif « un traitement à la fois », annulation entre instances, battement (« interrupted » après 60 s sans battement) |
+| 3. Traefik | fait | nginx → Traefik → orchestrateur ; contrôle de santé ; configuration par fichier (`traefik/dynamic.yml`), sans accès au socket Docker |
+| 4. Services métier | en cours | `report-service` fait ; suivants : forecast, collection, rag, analysis, synthesis |
+| 5. Deux orchestrateurs, répartition de charge | à faire | après l'étape 4 |
+
+## Services
+
+| Service | Modules | Port interne | Accès | État |
+|---|---|---|---|---|
+| `api` (orchestrateur) | `api/` | 8077 | routes publiques via Traefik ; jeton utilisateur | en place |
+| `report` | `report/` | 8090 | `/data` en lecture seule, aucune clé externe | fait |
+| `forecast` | `trends/` | — | OpenAlex | à faire |
+| `collection` | `collect.py`, `connectors/` | — | OpenAlex, PostgreSQL | à faire |
+| `rag` | `documents/`, `index/` | — | Qdrant, PDF ouverts ; seul service à charger les modèles d'embeddings | à faire |
+| `analysis` | `analysis/` | — | Groq, rag | à faire |
+| `synthesis` | `synthesis/` | — | Groq | à faire |
+
+## Règles communes (`sciforecast/services/common.py`)
+
+- **Disjoncteur maison** (aiobreaker n'est plus maintenu depuis 2021) : 3 échecs consécutifs (erreur réseau, délai dépassé ou 5xx) l'ouvrent ; il refuse alors les appels pendant 30 s sans attendre le réseau ; puis un seul appel d'essai. Une réponse 4xx ne compte pas comme un échec. L'orchestrateur répond 503 avec la cause.
+- **Authentification interne** : en-tête `X-Internal-Token` (`SCIFORECAST_INTERNAL_TOKEN`), comparé à temps constant.
+- **Moindre privilège** : un service ne reçoit que les variables et les volumes dont il a besoin ; aucun port publié sur l'hôte.
+- **Repli** : si l'adresse d'un service n'est pas configurée (`SCIFORECAST_<SERVICE>_URL`), l'orchestrateur appelle le module directement (fonctionnement monolithique, tests, ligne de commande).
+- **Résultats audités** : les services réutilisent les modules sans les modifier.
+
+## Limites connues
+
+- Deux orchestrateurs n'accélèrent pas les fiches ni la synthèse : la limite est le quota gratuit de Groq.
+- Mémoire : 7,4 Go sur ce poste ; chaque service Python occupe environ 100 à 200 Mo, et seul `rag` doit charger les modèles d'embeddings.

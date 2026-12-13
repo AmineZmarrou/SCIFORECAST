@@ -44,6 +44,12 @@ class Settings(BaseSettings):
     api_port: int = Field(8077, ge=1, le=65535, validation_alias="SCIFORECAST_API_PORT")
     api_token: SecretStr | None = Field(None, validation_alias="SCIFORECAST_API_TOKEN")
 
+    # --- Microservices --------------------------------------------------------------
+    # Jeton partagé entre l'orchestrateur et les services internes (en-tête X-Internal-Token).
+    internal_token: SecretStr | None = Field(None, validation_alias="SCIFORECAST_INTERNAL_TOKEN")
+    # Adresse d'un service ; vide = module appelé directement dans l'orchestrateur (monolithe).
+    report_service_url: str | None = Field(None, validation_alias="SCIFORECAST_REPORT_URL")
+
     # --- LLM (API compatible OpenAI : Groq par défaut, Ollama possible) ---------
     # Ollama local : LLM_BASE_URL=http://localhost:11434/v1 et LLM_MODEL=qwen3:4b
     llm_base_url: str = "https://api.groq.com/openai/v1"

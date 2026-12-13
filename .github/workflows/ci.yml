@@ -69,5 +69,5 @@ jobs:
       - uses: actions/checkout@v4
       - name: Construire les images (sans les démarrer)
         run: |
-          printf 'SCIFORECAST_API_TOKEN=ci-only\nPOSTGRES_USER=ci\nPOSTGRES_PASSWORD=ci-only\n' > .env
+          printf 'SCIFORECAST_API_TOKEN=ci-only\nSCIFORECAST_INTERNAL_TOKEN=ci-only\nPOSTGRES_USER=ci\nPOSTGRES_PASSWORD=ci-only\n' > .env
           docker compose build

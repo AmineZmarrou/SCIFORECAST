@@ -20,6 +20,7 @@ Sécurité (NF01, NF08) :
 - aucune clé d'API n'est renvoyée ni journalisée ; les erreurs internes ne renvoient pas de trace.
 """
 
+import contextlib
 import hmac
 import io
 import re
@@ -133,7 +134,7 @@ def default_step_runner(argv: list[str]) -> tuple[int, str]:
 
 
 def create_app(settings: Settings | None = None, client_factory=None, wait_jobs: bool = False,
-               step_runner=None, job_runner=None) -> FastAPI:
+               step_runner=None, job_runner=None, service_transport=None) -> FastAPI:
     settings = settings or get_settings()
     store = Store(settings.sciforecast_data_dir, REFERENCE_FICHES_VERSION)
     if job_runner is not None:
@@ -147,9 +148,18 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
                              import_dir=settings.sciforecast_data_dir / "jobs")
     else:
         runner = JobRunner(settings.sciforecast_data_dir / "jobs")  # une instance : état sur disque
-    app = FastAPI(title="SciForecast AI", version=__version__,
+    clients: list = []  # clients des services internes, fermés à l'arrêt
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_app):
+        yield
+        for cl in clients:
+            await cl.aclose()
+
+    app = FastAPI(title="SciForecast AI", version=__version__, lifespan=lifespan,
                   description="Recherche scientifique, synthèse et prospective fondées sur les preuves.")
     token = settings.api_token.get_secret_value() if settings.api_token else None
+    internal_token = settings.internal_token.get_secret_value() if settings.internal_token else None
 
     def make_client() -> OpenAlexClient:
         if client_factory:
@@ -366,13 +376,37 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
                                                         "venue", "landing_page_url")} for p in papers_],
                 **part}
 
+    report_client = None
+    if settings.report_service_url:
+        from ..services.common import ServiceClient
+
+        report_client = ServiceClient("report", settings.report_service_url, internal_token,
+                                      transport=service_transport)
+        clients.append(report_client)
+
     @app.get("/sessions/{session_id}/report.pdf", dependencies=protected, response_class=Response)
-    def report_pdf(session_id: str) -> Response:
+    async def report_pdf(session_id: str) -> Response:
         check_session_id(session_id)
-        try:
-            pdf = build_pdf(settings.sciforecast_data_dir, session_id, store.fiches_version_for(session_id))
-        except FileNotFoundError:
-            raise HTTPException(404, "session introuvable")
+        version = store.fiches_version_for(session_id)
+        if report_client is not None:  # report-service (microservice)
+            from ..services.common import ServiceUnavailable
+
+            try:
+                r = await report_client.get(f"/reports/{session_id}.pdf", params={"fiches_version": version})
+            except ServiceUnavailable as exc:
+                raise HTTPException(503, f"{exc} ; réessayez dans quelques instants")
+            if r.status_code == 404:
+                raise HTTPException(404, "session introuvable")
+            if r.status_code != 200:
+                raise HTTPException(502, f"service « report » : réponse HTTP {r.status_code}")
+            pdf = r.content
+        else:  # monolithe : module appelé directement (dans un fil, pour ne pas bloquer la boucle)
+            from starlette.concurrency import run_in_threadpool
+
+            try:
+                pdf = await run_in_threadpool(build_pdf, settings.sciforecast_data_dir, session_id, version)
+            except FileNotFoundError:
+                raise HTTPException(404, "session introuvable")
         return Response(pdf, media_type="application/pdf", headers={
             "Content-Disposition": f'attachment; filename="rapport-{session_id}.pdf"',
             "Cache-Control": "no-store"})

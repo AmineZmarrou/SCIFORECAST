@@ -32,11 +32,15 @@ services:
       timeout: 3s
       retries: 20
   api:
+    # Orchestrateur : routes publiques, traitements longs, appels aux services internes.
     build:
       context: .
       dockerfile: backend/Dockerfile
+    image: sciforecast-backend:local
     restart: unless-stopped
     depends_on:
+      report:
+        condition: service_healthy
       postgres:
         condition: service_healthy
       qdrant:
@@ -48,6 +52,7 @@ services:
       SCIFORECAST_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-sciforecast}
       SCIFORECAST_DATA_DIR: /data
       SCIFORECAST_QDRANT_URL: http://qdrant:6333
+      SCIFORECAST_REPORT_URL: http://report:8090
       SCIFORECAST_API_HOST: 0.0.0.0
       # Le conteneur écoute sur toutes ses interfaces : un jeton est obligatoire (l'API refuse sinon).
       SCIFORECAST_API_TOKEN: ${SCIFORECAST_API_TOKEN:?SCIFORECAST_API_TOKEN manquant dans .env}
@@ -56,6 +61,25 @@ services:
     volumes:
       - ./data:/data
 
+  report:
+    # report-service : rapport PDF. Même image que l'API, autre commande. Aucune clé externe (pas d'env_file),
+    # données en lecture seule, aucun port publié : joignable seulement par le réseau Docker interne.
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: sciforecast-backend:local
+    restart: unless-stopped
+    command: ["uvicorn", "sciforecast.services.report:create_app", "--factory", "--host", "0.0.0.0", "--port", "8090"]
+    environment:
+      SCIFORECAST_DATA_DIR: /data
+      SCIFORECAST_INTERNAL_TOKEN: ${SCIFORECAST_INTERNAL_TOKEN:?SCIFORECAST_INTERNAL_TOKEN manquant dans .env}
+    volumes:
+      - ./data:/data:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
   traefik:
     # Passerelle d'API et répartition de charge vers l'orchestrateur. Configuration : traefik/dynamic.yml.
     image: traefik:v3.4
