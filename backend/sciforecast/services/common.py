@@ -14,6 +14,7 @@ services ne publient aucun port : ils ne sont joignables que sur le réseau Dock
 
 import asyncio
 import hmac
+import threading
 import time
 from collections.abc import Callable
 from typing import Annotated
@@ -39,7 +40,10 @@ class CircuitBreaker:
         self.name, self.fail_max, self.reset_s, self.clock = name, fail_max, reset_s, clock
         self.failures = 0
         self.opened_at: float | None = None
-        self._trial = asyncio.Lock()
+        # Verrou de fil (et non asyncio.Lock) : un même disjoncteur sert depuis la boucle de l'API et depuis les
+        # fils des traitements longs, qui ont chacun leur boucle.
+        self._guard = threading.Lock()
+        self._trial_running = False
 
     @property
     def state(self) -> str:
@@ -60,10 +64,14 @@ class CircuitBreaker:
         if state == "open":
             raise ServiceUnavailable(self.name, "disjoncteur ouvert après des échecs répétés")
         if state == "half-open":
-            if self._trial.locked():
-                raise ServiceUnavailable(self.name, "disjoncteur semi-ouvert, essai en cours")
-            async with self._trial:
+            with self._guard:
+                if self._trial_running:
+                    raise ServiceUnavailable(self.name, "disjoncteur semi-ouvert, essai en cours")
+                self._trial_running = True
+            try:
                 return await self._attempt(fn, *args, **kwargs)
+            finally:
+                self._trial_running = False
         return await self._attempt(fn, *args, **kwargs)
 
     async def _attempt(self, fn, *args, **kwargs):
@@ -102,6 +110,20 @@ class ServiceClient:
 
     async def aclose(self) -> None:
         await self.http.aclose()
+
+
+def call_from_thread(name: str, base_url: str, token: str | None, breaker: CircuitBreaker, method: str, path: str,
+                     transport: httpx.AsyncBaseTransport | None = None, timeout_s: float = 600.0,
+                     **kwargs) -> httpx.Response:
+    """Appel interne depuis un fil de traitement long (sans boucle asynchrone) : boucle et client propres à
+    l'appel, disjoncteur partagé avec les autres appels vers le même service."""
+    async def go() -> httpx.Response:
+        c = ServiceClient(name, base_url, token, timeout_s=timeout_s, transport=transport, breaker=breaker)
+        try:
+            return await c.request(method, path, **kwargs)
+        finally:
+            await c.aclose()
+    return asyncio.run(go())
 
 
 def internal_auth(token: str | None):

@@ -41,6 +41,8 @@ services:
     depends_on:
       report:
         condition: service_healthy
+      forecast:
+        condition: service_healthy
       postgres:
         condition: service_healthy
       qdrant:
@@ -53,6 +55,7 @@ services:
       SCIFORECAST_DATA_DIR: /data
       SCIFORECAST_QDRANT_URL: http://qdrant:6333
       SCIFORECAST_REPORT_URL: http://report:8090
+      SCIFORECAST_FORECAST_URL: http://forecast:8091
       SCIFORECAST_API_HOST: 0.0.0.0
       # Le conteneur écoute sur toutes ses interfaces : un jeton est obligatoire (l'API refuse sinon).
       SCIFORECAST_API_TOKEN: ${SCIFORECAST_API_TOKEN:?SCIFORECAST_API_TOKEN manquant dans .env}
@@ -77,6 +80,28 @@ services:
       - ./data:/data:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+  forecast:
+    # forecast-service : tendances, prévision, mots-clés. Seule clé : OpenAlex. Corpus en lecture seule,
+    # écriture limitée à data/trends. Aucun port publié.
+    image: sciforecast-backend:local
+    restart: unless-stopped
+    depends_on:
+      report:
+        condition: service_healthy   # report construit l'image partagée
+    command: ["uvicorn", "sciforecast.services.forecast:create_app", "--factory", "--host", "0.0.0.0", "--port", "8091"]
+    environment:
+      SCIFORECAST_DATA_DIR: /data
+      SCIFORECAST_INTERNAL_TOKEN: ${SCIFORECAST_INTERNAL_TOKEN:?SCIFORECAST_INTERNAL_TOKEN manquant dans .env}
+      OPENALEX_API_KEY: ${OPENALEX_API_KEY:-}
+      OPENALEX_MAILTO: ${OPENALEX_MAILTO:-}
+    volumes:
+      - ./data/corpus:/data/corpus:ro
+      - ./data/trends:/data/trends
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8091/health', timeout=4)"]
       interval: 15s
       timeout: 5s
       retries: 5

@@ -84,6 +84,8 @@ def write_session_profile(data_dir, session: dict):
 
 _SECRET_RE = re.compile(r"(gsk_|sk-)[A-Za-z0-9_\-]{8,}|Bearer\s+\S+|api_key=[^&\s]+", re.IGNORECASE)
 _CAUSES = [  # (motif dans les messages d'erreur, explication affichée dans l'interface)
+    (re.compile(r"service « [a-z]+ » indisponible", re.I),
+     "un service interne est indisponible (docker compose ps) ; relancez dans quelques instants"),
     (re.compile(r"HTTP 403.*(Access denied|network settings)", re.I | re.S),
      "Groq refuse l'accès depuis ce réseau : coupez le VPN ou le proxy, puis relancez"),
     (re.compile(r"HTTP 401|invalid api key|invalid_api_key", re.I),
@@ -106,31 +108,11 @@ def explain_failure(stderr: str) -> str:
     return lines[-1][:200] if lines else "voir le journal du serveur"
 
 
-class _Tee(io.TextIOBase):
-    """Copie ce qui est écrit vers un tampon tout en le laissant passer (journal du conteneur)."""
-
-    def __init__(self, stream) -> None:
-        self.stream, self.buffer_ = stream, io.StringIO()
-
-    def write(self, s: str) -> int:
-        self.buffer_.write(s)
-        return self.stream.write(s)
-
-    def flush(self) -> None:
-        self.stream.flush()
-
-
 def default_step_runner(argv: list[str]) -> tuple[int, str]:
-    """Lance une commande de la CLI ; renvoie (code, messages d'erreur). Un seul traitement à la fois (JobRunner)."""
-    import contextlib
-    import sys
+    """Lance une commande de la CLI ; renvoie (code, messages d'erreur)."""
+    from ..runner import run_cli
 
-    from ..cli import main as cli_main  # import tardif : évite une dépendance circulaire au démarrage
-
-    tee = _Tee(sys.stderr)
-    with contextlib.redirect_stderr(tee):
-        code = cli_main(argv)
-    return code, tee.buffer_.getvalue()
+    return run_cli(argv)
 
 
 def create_app(settings: Settings | None = None, client_factory=None, wait_jobs: bool = False,
@@ -243,28 +225,16 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
                               "--topic", str(profile_path)]}
 
         session = store.session(session_id)
-        trends_dir = settings.sciforecast_data_dir / "trends" / session_id
 
         def run_trends():
-            """Profil déduit d'OpenAlex (discipline de référence, exclusions), puis séries et mots-clés."""
-            from ..topics import infer_profile
+            """Profil déduit d'OpenAlex, puis séries et mots-clés : forecast-service s'il est configuré, sinon
+            le module directement (monolithe)."""
+            if settings.forecast_service_url:
+                return call_service(forecast_breaker, "forecast", settings.forecast_service_url,
+                                    f"/trends/{session_id}")
+            from ..trends.session import compute_session_trends
 
-            try:
-                with make_client() as client:
-                    profile = infer_profile(client, session)
-            except Exception as exc:  # noqa: BLE001 - rapporté dans le job
-                return 1, f"profil de sujet impossible : {type(exc).__name__} : {str(exc)[:200]}"
-            trends_dir.mkdir(parents=True, exist_ok=True)
-            path = trends_dir / "profile.json"
-            path.write_text(profile.model_dump_json(indent=1), encoding="utf-8")
-            errors = ""
-            for cmd in ("trends", "keywords"):
-                res = run_step([cmd, "--topic", str(path), "--out-dir", str(trends_dir)])
-                code, err = res if isinstance(res, tuple) else (res, "")
-                errors += err
-                if code != 0:
-                    return code, errors
-            return 0, errors
+            return compute_session_trends(settings.sciforecast_data_dir, session, make_client, run_step)
 
         def work(control):
             for n, step in enumerate(steps, start=1):
@@ -375,6 +345,22 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
                 "bibliography": [{k: p.get(k) for k in ("openalex_id", "doi", "title", "authors", "publication_year",
                                                         "venue", "landing_page_url")} for p in papers_],
                 **part}
+
+    from ..services.common import CircuitBreaker, ServiceUnavailable, call_from_thread
+
+    forecast_breaker = CircuitBreaker("forecast")
+
+    def call_service(breaker, name: str, base_url: str, path: str, **kwargs) -> tuple[int, str]:
+        """Étape d'un traitement long confiée à un service : (code, messages d'erreur), comme une commande."""
+        try:
+            r = call_from_thread(name, base_url, internal_token, breaker, "POST", path,
+                                 transport=service_transport, **kwargs)
+        except ServiceUnavailable as exc:
+            return 1, str(exc)
+        if r.status_code != 200:
+            return 1, f"service « {name} » : HTTP {r.status_code} {r.text[:200]}"
+        body = r.json()
+        return int(body.get("code", 1)), str(body.get("stderr") or "")
 
     report_client = None
     if settings.report_service_url:
