@@ -216,7 +216,10 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
                 settings.sciforecast_data_dir / "fiches" / session_id / REFERENCE_FICHES_VERSION).is_dir():
             raise HTTPException(409, "session figée : ses résultats ont été audités et ne sont pas recalculés")
         steps = [s for s in STEP_ORDER if s in req.steps]
-        if {"fiches", "synthesis"} & set(steps) and (settings.llm_api_key is None or not settings.llm_critic_model):
+        # Clé LLM nécessaire ici seulement si l'étape est faite dans l'orchestrateur (pas de service configuré).
+        local_llm = {s for s in ("fiches", "synthesis") if s in steps and not
+                     (settings.analysis_service_url if s == "fiches" else settings.synthesis_service_url)}
+        if local_llm and (settings.llm_api_key is None or not settings.llm_critic_model):
             raise HTTPException(422, "fiches et synthèse demandent GROQ_API_KEY et un modèle relecteur dans .env")
         # La synthèse décrit le sujet au LLM : profil tiré de la requête de la session, et non le pilote XAI.
         profile_path = write_session_profile(settings.sciforecast_data_dir, store.session(session_id))
@@ -248,6 +251,12 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
                     elif step == "ingest" and settings.rag_service_url:  # rag-service
                         res = call_service(rag_breaker, "rag", settings.rag_service_url, f"/ingest/{session_id}",
                                            json={"limit": req.ingest_limit})
+                    elif step == "fiches" and settings.analysis_service_url:  # analysis-service
+                        res = call_service(analysis_breaker, "analysis", settings.analysis_service_url,
+                                           f"/fiches/{session_id}", json={"limit": req.fiches_limit})
+                    elif step == "synthesis" and settings.synthesis_service_url:  # synthesis-service
+                        res = call_service(synthesis_breaker, "synthesis", settings.synthesis_service_url,
+                                           f"/synthesis/{session_id}", json={"fiches_version": PROMPT_VERSION})
                     else:
                         res = run_step(argv[step])
                 except Exception as exc:  # noqa: BLE001 - échec d'une étape : rapporté, le serveur continue
@@ -358,6 +367,8 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
     forecast_breaker = CircuitBreaker("forecast")
     collection_breaker = CircuitBreaker("collection")
     rag_breaker = CircuitBreaker("rag")
+    analysis_breaker = CircuitBreaker("analysis")
+    synthesis_breaker = CircuitBreaker("synthesis")
 
     def call_service(breaker, name: str, base_url: str, path: str, **kwargs) -> tuple[int, str]:
         """Étape d'un traitement long confiée à un service : (code, messages d'erreur), comme une commande."""

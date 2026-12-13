@@ -47,13 +47,21 @@ services:
         condition: service_healthy
       rag:
         condition: service_healthy
+      analysis:
+        condition: service_healthy
+      synthesis:
+        condition: service_healthy
       postgres:
         condition: service_healthy
       qdrant:
         condition: service_healthy
-    # Clés OpenAlex / Groq lues dans .env (jamais copiées dans l'image, voir .dockerignore).
-    env_file: .env
+    # Aucune clé externe (OpenAlex, Groq) : la collecte, l'ingestion, les fiches, la synthèse et les tendances
+    # sont faites par les services. L'orchestrateur ne reçoit que le jeton utilisateur, la base et le jeton interne.
     environment:
+      MAX_COST_USD_PER_SESSION: ${MAX_COST_USD_PER_SESSION:-0.05}
+      SCIFORECAST_INTERNAL_TOKEN: ${SCIFORECAST_INTERNAL_TOKEN:?SCIFORECAST_INTERNAL_TOKEN manquant dans .env}
+      SCIFORECAST_ANALYSIS_URL: http://analysis:8094
+      SCIFORECAST_SYNTHESIS_URL: http://synthesis:8095
       # Dans le conteneur, la base s'appelle « postgres » (et non 127.0.0.1).
       SCIFORECAST_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-sciforecast}
       SCIFORECAST_DATA_DIR: /data
@@ -159,6 +167,52 @@ services:
       - ./data/models:/data/models
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8093/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+  analysis:
+    # analysis-service : fiches par LLM. Clé : Groq. Recherche de passages via rag. Écrit data/fiches ;
+    # corpus et documents en lecture seule. Aucun port publié.
+    image: sciforecast-backend:local
+    restart: unless-stopped
+    depends_on:
+      rag:
+        condition: service_healthy
+    command: ["uvicorn", "sciforecast.services.analysis:create_app", "--factory", "--host", "0.0.0.0", "--port", "8094"]
+    environment:
+      SCIFORECAST_DATA_DIR: /data
+      SCIFORECAST_INTERNAL_TOKEN: ${SCIFORECAST_INTERNAL_TOKEN:?SCIFORECAST_INTERNAL_TOKEN manquant dans .env}
+      SCIFORECAST_RAG_URL: http://rag:8093
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+    volumes:
+      - ./data/corpus:/data/corpus:ro
+      - ./data/documents:/data/documents:ro
+      - ./data/fiches:/data/fiches
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8094/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+  synthesis:
+    # synthesis-service : synthèse par LLM. Clé : Groq. Embeddings via rag. Écrit data/synthesis ;
+    # fiches et profils de sujet en lecture seule. Aucun port publié.
+    image: sciforecast-backend:local
+    restart: unless-stopped
+    depends_on:
+      rag:
+        condition: service_healthy
+    command: ["uvicorn", "sciforecast.services.synthesis:create_app", "--factory", "--host", "0.0.0.0", "--port", "8095"]
+    environment:
+      SCIFORECAST_DATA_DIR: /data
+      SCIFORECAST_INTERNAL_TOKEN: ${SCIFORECAST_INTERNAL_TOKEN:?SCIFORECAST_INTERNAL_TOKEN manquant dans .env}
+      SCIFORECAST_RAG_URL: http://rag:8093
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+    volumes:
+      - ./data/fiches:/data/fiches:ro
+      - ./data/topics:/data/topics:ro
+      - ./data/synthesis:/data/synthesis
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8095/health', timeout=4)"]
       interval: 15s
       timeout: 5s
       retries: 5

@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     collection_service_url: str | None = Field(None, validation_alias="SCIFORECAST_COLLECTION_URL")
     # rag-service : ingestion, recherche et embeddings ; s'il est défini, fiches et synthèse ne chargent aucun modèle.
     rag_service_url: str | None = Field(None, validation_alias="SCIFORECAST_RAG_URL")
+    analysis_service_url: str | None = Field(None, validation_alias="SCIFORECAST_ANALYSIS_URL")
+    synthesis_service_url: str | None = Field(None, validation_alias="SCIFORECAST_SYNTHESIS_URL")
 
     # --- LLM (API compatible OpenAI : Groq par défaut, Ollama possible) ---------
     # Ollama local : LLM_BASE_URL=http://localhost:11434/v1 et LLM_MODEL=qwen3:4b

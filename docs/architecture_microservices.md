@@ -9,20 +9,20 @@ Cible : Traefik devant deux orchestrateurs FastAPI, qui appellent sept services 
 | 1. Qdrant en serveur Docker | fait | service `qdrant`, index migré (6 646 fragments), recherches équivalentes à l'index local (`scripts/compare_qdrant.py`) |
 | 2. État des traitements partagé | fait | table PostgreSQL `api_jobs`, verrou consultatif « un traitement à la fois », annulation entre instances, battement (« interrupted » après 60 s sans battement) |
 | 3. Traefik | fait | nginx → Traefik → orchestrateur ; contrôle de santé ; configuration par fichier (`traefik/dynamic.yml`), sans accès au socket Docker |
-| 4. Services métier | en cours | `report`, `forecast`, `collection` et `rag` faits ; suivants : analysis, synthesis |
+| 4. Services métier | fait | 7 services ; l'orchestrateur ne détient plus aucune clé externe (OpenAlex, Groq) |
 | 5. Deux orchestrateurs, répartition de charge | à faire | après l'étape 4 |
 
 ## Services
 
 | Service | Modules | Port interne | Accès | État |
 |---|---|---|---|---|
-| `api` (orchestrateur) | `api/` | 8077 | routes publiques via Traefik ; jeton utilisateur | en place |
+| `api` (orchestrateur) | `api/` | 8077 | routes publiques via Traefik ; jeton utilisateur, base, jeton interne ; aucune clé externe | en place |
 | `report` | `report/` | 8090 | `/data` en lecture seule, aucune clé externe | fait |
 | `forecast` | `trends/` | 8091 | clé OpenAlex seule ; corpus en lecture seule, écrit `data/trends` | fait |
 | `collection` | `collect.py`, `connectors/` | 8092 | clé OpenAlex, PostgreSQL ; écrit `data/corpus` et le cache ; annulation lue dans `api_jobs` | fait |
 | `rag` | `documents/`, `index/` | 8093 | Qdrant, clé OpenAlex (liens PDF) ; seul service à charger les modèles (~370 Mo) ; routes `/ingest`, `/search`, `/embed` | fait |
-| `analysis` | `analysis/` | — | Groq, rag | à faire |
-| `synthesis` | `synthesis/` | — | Groq | à faire |
+| `analysis` | `analysis/` | 8094 | clé Groq, rag (recherche) ; écrit `data/fiches` | fait |
+| `synthesis` | `synthesis/` | 8095 | clé Groq, rag (embeddings) ; écrit `data/synthesis` | fait |
 
 ## Règles communes (`sciforecast/services/common.py`)
 
@@ -31,6 +31,10 @@ Cible : Traefik devant deux orchestrateurs FastAPI, qui appellent sept services 
 - **Moindre privilège** : un service ne reçoit que les variables et les volumes dont il a besoin ; aucun port publié sur l'hôte.
 - **Repli** : si l'adresse d'un service n'est pas configurée (`SCIFORECAST_<SERVICE>_URL`), l'orchestrateur appelle le module directement (fonctionnement monolithique, tests, ligne de commande).
 - **Résultats audités** : les services réutilisent les modules sans les modifier.
+
+## Mémoire mesurée (11 conteneurs, après un traitement complet)
+
+Environ 1,1 Go au total : rag 290 Mo (modèles d'embeddings), analysis 210 Mo, synthesis 120 Mo, api 90 Mo, chacun des autres moins de 100 Mo.
 
 ## Limites connues
 
