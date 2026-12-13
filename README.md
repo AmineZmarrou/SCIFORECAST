@@ -13,7 +13,7 @@ Prérequis : Docker Desktop lancé, un fichier `.env` complété à partir de `.
 
 ```powershell
 docker compose up -d --build        # PostgreSQL + API + interface web
-docker compose ps                   # les trois services doivent être « healthy »
+docker compose ps                   # postgres, qdrant, api, traefik et web doivent être « healthy »
 ```
 
 - **Interface web : http://127.0.0.1:8078** (saisir le jeton `SCIFORECAST_API_TOKEN` en haut de la page)
@@ -53,7 +53,7 @@ L'intégration continue (`.github/workflows/ci.yml`) lance les tests du backend,
 
 ### Interface web (React)
 
-Dans Docker, elle est servie par nginx sur le port 8078, qui relaie `/api` vers l'API. Pour la modifier avec rechargement automatique :
+Dans Docker, elle est servie par nginx sur le port 8078, qui relaie `/api` vers Traefik (passerelle et répartition de charge, `traefik/dynamic.yml` ; tableau de bord : http://127.0.0.1:8079/dashboard/), qui relaie vers l'API. Pour la modifier avec rechargement automatique :
 
 ```powershell
 cd frontend

@@ -1,0 +1,19 @@
+# Traefik : passerelle et répartition de charge devant l'orchestrateur (API FastAPI).
+# Configuration par fichier (pas d'accès au socket Docker). nginx relaie /api/ vers Traefik (préfixe retiré).
+http:
+  routers:
+    orchestrator:
+      entryPoints: [web]
+      rule: "PathPrefix(`/`)"
+      service: orchestrator
+  services:
+    orchestrator:
+      loadBalancer:
+        # Une instance pour l'instant ; les suivantes s'ajoutent ici (étape « répartition de charge »).
+        servers:
+          - url: "http://api:8077"
+        healthCheck:
+          path: /health
+          interval: 5s
+          timeout: 3s
+        passHostHeader: true

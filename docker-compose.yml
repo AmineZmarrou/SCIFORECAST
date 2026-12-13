@@ -56,13 +56,39 @@ services:
     volumes:
       - ./data:/data
 
+  traefik:
+    # Passerelle d'API et répartition de charge vers l'orchestrateur. Configuration : traefik/dynamic.yml.
+    image: traefik:v3.4
+    restart: unless-stopped
+    command:
+      - --entrypoints.web.address=:80
+      - --providers.file.filename=/etc/traefik/dynamic.yml
+      - --providers.file.watch=true
+      - --ping=true
+      - --api.dashboard=true
+      - --api.insecure=true   # tableau de bord en lecture seule, publié sur 127.0.0.1 uniquement
+      - --log.level=WARN
+      - --accesslog=false
+    volumes:
+      - ./traefik/dynamic.yml:/etc/traefik/dynamic.yml:ro
+    ports:
+      # Tableau de bord Traefik : http://127.0.0.1:8079/dashboard/ (machine locale uniquement)
+      - "127.0.0.1:${TRAEFIK_DASHBOARD_PORT:-8079}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
   web:
     build:
       context: .
       dockerfile: frontend/Dockerfile
     restart: unless-stopped
     depends_on:
-      api:
+      traefik:
         condition: service_healthy
     ports:
       # Interface web, uniquement sur la machine locale : http://127.0.0.1:8078
