@@ -11,4 +11,4 @@ NUANCE   W4379538713#02 / W4388042006#04   (perte de précision avec l'interpré
 
 Total : 3 accords, 1 nuance, 0 contradiction.
 
-Mode de relecture : **à confirmer par le relecteur** (sans IA, ou avec IA).
+Mode de relecture (déclaré par le relecteur le 2026-12-14) : **relevés produits avec une IA, puis relus et validés par le relecteur.** Les règles (`docs/J3_regles_corpus3.md`) demandent un contrôle fait sans IA : ce contrôle 3 est rapporté comme **indicatif**. Il reste en aveugle (aucune synthèse n'existait).
