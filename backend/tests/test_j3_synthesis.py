@@ -298,6 +298,18 @@ def test_second_reviewer_must_also_accept():
     assert '"c"' not in json.dumps(calls[1][1]) and [m for m, _ in calls] == ["c", "w"]
 
 
+def test_malformed_llm_items_are_ignored():
+    from sciforecast.synthesis.fusion import assign_claims, propose_themes
+
+    calls = []
+    w = llm("w", [{"themes": ["T1", {"id": "T2", "label": "Evaluation", "definition": "d"}]},
+                  {"assignments": ["W1#01", {"claim_id": "W2#01", "theme_id": "T2"}]}], calls)
+    themes, _ = propose_themes(CLAIMS[:2], w)
+    assert [t.theme_id for t in themes] == ["T2"]
+    primary, _, _ = assign_claims(CLAIMS[:2], themes, w)
+    assert primary == {"W2#01": "T2"}
+
+
 def test_nuance_violation_v5():
     from sciforecast.synthesis.fusion import nuance_violation
 

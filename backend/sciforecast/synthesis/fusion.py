@@ -360,6 +360,8 @@ def propose_themes(claims: list[ClaimRecord], llm: LLMClient, profile: TopicProf
     resp = llm.chat_json(themes_prompt(profile), user, max_tokens=1500)
     themes = []
     for t in (parse_json(resp.content).get("themes") or [])[:MAX_THEMES]:
+        if not isinstance(t, dict):  # élément mal formé dans la réponse du LLM : ignoré
+            continue
         if t.get("id") and t.get("label"):
             themes.append(Theme(theme_id=str(t["id"]), label=str(t["label"])[:120],
                                 definition=str(t.get("definition") or "")[:300]))
@@ -380,6 +382,8 @@ def assign_claims(claims: list[ClaimRecord], themes: list[Theme], llm: LLMClient
         user = head + "\n\nClaims (id | year | kind | statement):\n" + "\n".join(_claim_line(c) for c in batch)
         resp = llm.chat_json(ASSIGN_PROMPT, user, max_tokens=2000)
         for a in parse_json(resp.content).get("assignments") or []:
+            if not isinstance(a, dict):  # élément mal formé dans la réponse du LLM : ignoré
+                continue
             cid, tid, tid2 = str(a.get("claim_id")), str(a.get("theme_id")), str(a.get("second_theme_id"))
             if cid in ids and tid in valid:
                 primary[cid] = tid
@@ -403,6 +407,8 @@ def reassign_missing(claims: list[ClaimRecord], themes: list[Theme], llm: LLMCli
         user = head + "\n\nClaims (id | year | kind | statement):\n" + "\n".join(_claim_line(c) for c in batch)
         resp = llm.chat_json(REASSIGN_PROMPT, user, max_tokens=1500)
         for a in parse_json(resp.content).get("assignments") or []:
+            if not isinstance(a, dict):  # élément mal formé dans la réponse du LLM : ignoré
+                continue
             cid, tid = str(a.get("claim_id")), str(a.get("theme_id"))
             if cid in ids and tid in valid:
                 out[cid] = tid

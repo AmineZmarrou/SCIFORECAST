@@ -37,6 +37,8 @@ Les contrôles du point 1 peuvent être essayés sur les 20 éléments du contr�
 - Fiches : 30, relecture done=29,failed=1 ; 122 affirmations conservées sur 240.
 - Échantillon du contrôle 3 : `data/audit/J3_aveugle_sources_corpus3.md`, graine 97, 24 affirmations de 22 articles, empreinte SHA-256 commençant par `0376155E2AE14BAD`.
 
+**Panne technique du premier lancement de la synthèse (2026-12-14).** Le lancement s'est arrêté pendant l'affectation des affirmations aux thèmes : un élément de la réponse du LLM était une chaîne de caractères au lieu d'un objet, et le code a planté au lieu de l'ignorer. Aucune synthèse n'a été produite. Correction (avant la relance) : un élément mal formé est ignoré dans les trois boucles concernées, comme dans le reste du code ; aucun changement pour les réponses correctes. La synthèse est relancée une fois, comme le permettent les règles.
+
 ## Contrôles et validation
 
 - Contrôle 1 : non applicable (pas de contradictions connues écrites à l'avance).
