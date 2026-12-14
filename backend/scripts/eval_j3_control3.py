@@ -24,10 +24,20 @@ RELEVES_RUN4 = [  # docs/J3_controle3_releves_run4.md (échantillon graine 67)
     ("nuance", "W4379382625#09", "W4400135851#06"),
     ("nuance", "W4220941667#03", "W4399433746#05"),
 ]
+RELEVES_CORPUS2 = [  # docs/J3_controle3_releves_corpus2.md (échantillon graine 83, session federated learning)
+    ("accord", "W2978648093#05", "W4389990166#02"),
+    ("accord", "W3111919937#08", "W3140753276#06"),
+    ("nuance", "W2978648093#05", "W3016632787#03"),
+    ("nuance", "W3016560828#02", "W4389990166#02"),
+    ("nuance", "W3106378891#01", "W4389990166#02"),
+]
 run = sys.argv[1] if len(sys.argv) > 1 else "run3"
+session = PILOT_SESSION_ID
 if run == "run4":
     RELEVES = RELEVES_RUN4
-s = json.loads((REPO_ROOT / "data" / "synthesis" / PILOT_SESSION_ID / run / "synthesis.json").read_text("utf-8"))
+elif run == "corpus2":
+    RELEVES, session, run = RELEVES_CORPUS2, "20261212T115445Z-9a5dd8", "run1"
+s = json.loads((REPO_ROOT / "data" / "synthesis" / session / run / "synthesis.json").read_text("utf-8"))
 paper = lambda i: i.split("#")[0]  # noqa: E731
 sentences = [x["claim_ids"] for t in s["themes"] for k in ("summary", "shared_points", "gaps", "contributions")
              for x in t.get(k) or []]
