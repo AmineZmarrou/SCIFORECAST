@@ -1,0 +1,36 @@
+# J3 : dernier essai, troisième corpus (GNN et découverte de médicaments), règles écrites avant le code
+
+Écrites le 2026-12-14, **avant** toute modification du code de synthèse et avant la collecte du corpus. Décidé avec le relecteur après le résultat du second corpus (15/20). Les verdicts des corpus 1 et 2 restent « T03 non atteint ».
+
+**C'est le dernier essai de J3.** Quel que soit le résultat, il n'y aura pas d'autre version ni d'autre corpus.
+
+## Corrections (synthesis-v5), et seulement elles
+
+Tirées des 5 éléments partiels du contrôle 2 du corpus 2 (`docs/J3_corpus2_controle2.md`) et des rejets de forme du contrôle 3 :
+
+1. **Contrôle du code des nuances** (déterministe) : une phrase est rejetée si
+   - une affirmation citée contient une atténuation (« may », « can », « could », « might », « potential(ly) », « possible », « close to », « comparable », « approximately », « up to », « suggest ») et que la phrase n'en contient aucune ;
+   - la phrase ajoute un quantificateur de fréquence ou de généralité (« often », « usually », « generally », « always », « typically », « commonly », « widely ») absent des affirmations citées ;
+   - une affirmation citée fixe la valeur d'un paramètre (« epoch = 2 », « k = 5 », « ε = 1 ») et que la phrase ne reprend pas cette valeur ;
+   - la phrase contient un nombre absent de toutes les affirmations citées.
+2. **Relations mal formées redemandées une fois** : une relation rejetée parce qu'un côté ne contient pas d'identifiant valide du thème, ou parce qu'elle oppose un article à lui-même, est renvoyée une seule fois au rédacteur avec la liste des identifiants permis. Elle repasse ensuite par les mêmes contrôles et la même validation.
+3. Consigne ajoutée au rédacteur et au relecteur : garder les valeurs de paramètres, les jeux de données et les conditions expérimentales des affirmations.
+
+Aucun autre changement (seuils, modèles, autres prompts).
+
+## Mesure de développement (non probante)
+
+Les contrôles du point 1 peuvent être essayés sur les 20 éléments du contrôle 2 du corpus 2, qui les ont inspirés. Le résultat vérifie le code et n'entre dans aucun verdict.
+
+## Corpus 3
+
+- Requête `"graph neural network" AND "drug discovery"`, 2018-2025, 60 articles collectés, 45 ingérés, 30 fiches (fiche-v4, non auditées).
+- Échantillon du contrôle 3 : graine 97, 24 affirmations, tiré **avant** la synthèse ; empreinte enregistrée dans Git.
+- Synthèse : **un seul lancement** (relance seulement pour une panne technique, signalée).
+- Grille du contrôle 2 : graine 101, 20 éléments, verdicts automatiques masqués.
+
+## Contrôles et validation
+
+- Contrôle 1 : non applicable (pas de contradictions connues écrites à l'avance).
+- Contrôles 2 et 3 : faits par le relecteur lui-même, **sans IA**, le contrôle 3 avant d'ouvrir la synthèse.
+- T03 atteint si : au moins 20 articles cités ; chaque thème cite ses sources ; contrôle 2 à au moins 18/20 OUI.
