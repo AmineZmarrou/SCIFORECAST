@@ -31,6 +31,12 @@ Les contrôles du point 1 peuvent être essayés sur les 20 éléments du contr�
 - Synthèse : **un seul lancement** (relance seulement pour une panne technique, signalée).
 - Grille du contrôle 2 : graine 101, 20 éléments, verdicts automatiques masqués.
 
+## Préparation faite (2026-12-14, avant la synthèse évaluée)
+
+- Session `20261214T104545Z-706fe8` : 60 articles collectés, 45 ingérés (18 en texte intégral). Une première tentative d'ingestion via l'API s'est arrêtée à cause du délai d'attente de l'orchestrateur (10 min) alors que le service `rag` l'a terminée ; délai porté à 3 h (commit `181298a`). Panne technique, sans effet sur les données.
+- Fiches : 30, relecture done=29,failed=1 ; 122 affirmations conservées sur 240.
+- Échantillon du contrôle 3 : `data/audit/J3_aveugle_sources_corpus3.md`, graine 97, 24 affirmations de 22 articles, empreinte SHA-256 commençant par `0376155E2AE14BAD`.
+
 ## Contrôles et validation
 
 - Contrôle 1 : non applicable (pas de contradictions connues écrites à l'avance).
