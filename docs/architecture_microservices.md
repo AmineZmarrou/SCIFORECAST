@@ -10,7 +10,7 @@ Cible : Traefik devant deux orchestrateurs FastAPI, qui appellent sept services 
 | 2. État des traitements partagé | fait | table PostgreSQL `api_jobs`, verrou consultatif « un traitement à la fois », annulation entre instances, battement (« interrupted » après 60 s sans battement) |
 | 3. Traefik | fait | nginx → Traefik → orchestrateur ; contrôle de santé ; configuration par fichier (`traefik/dynamic.yml`), sans accès au socket Docker |
 | 4. Services métier | fait | 7 services ; l'orchestrateur ne détient plus aucune clé externe (OpenAlex, Groq) |
-| 5. Deux orchestrateurs, répartition de charge | à faire | après l'étape 4 |
+| 5. Deux orchestrateurs, répartition de charge | fait | `api` et `api2` en tourniquet derrière Traefik ; nouvelle tentative sur l'autre instance si la connexion est refusée ; test : `backend/scripts/ha_check.ps1` (7 contrôles) |
 
 ## Services
 
@@ -35,6 +35,20 @@ Cible : Traefik devant deux orchestrateurs FastAPI, qui appellent sept services 
 ## Mémoire mesurée (11 conteneurs, après un traitement complet)
 
 Environ 1,1 Go au total : rag 290 Mo (modèles d'embeddings), analysis 210 Mo, synthesis 120 Mo, api 90 Mo, chacun des autres moins de 100 Mo.
+
+## Test de haute disponibilité (`backend/scripts/ha_check.ps1`, 2026-12-14)
+
+| Contrôle | Résultat |
+|---|---|
+| Répartition de 20 requêtes | 10 sur `api`, 10 sur `api2` |
+| Suivi d'un traitement depuis les deux instances | oui |
+| Second traitement refusé, quelle que soit l'instance | 409 sur 4 essais |
+| Annulation reçue par l'une ou l'autre instance | traitement « cancelled » |
+| Arrêt brutal (`docker compose kill`) de l'instance qui exécute | l'autre répond : 6 réponses 200 sur 6 |
+| Traitement de l'instance arrêtée | « interrupted » en 45 s (pas de battement depuis 60 s) |
+| Nouveau traitement après l'arrêt | accepté (verrou libéré par PostgreSQL à la fermeture de la connexion) |
+
+Traefik ne relance une requête sur l'autre instance que si la connexion a été refusée, jamais après une réponse : un traitement n'est donc jamais lancé deux fois.
 
 ## Limites connues
 

@@ -216,6 +216,12 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
+  api2:
+    # Seconde instance de l'orchestrateur, derrière Traefik. État des traitements et verrou partagés dans
+    # PostgreSQL (api_jobs) : un seul traitement à la fois au total, suivi et annulation depuis l'une ou l'autre.
+    extends:
+      service: api
+    ports: !reset []
   traefik:
     # Passerelle d'API et répartition de charge vers l'orchestrateur. Configuration : traefik/dynamic.yml.
     image: traefik:v3.4
@@ -236,6 +242,8 @@ services:
       - "127.0.0.1:${TRAEFIK_DASHBOARD_PORT:-8079}:8080"
     depends_on:
       api:
+        condition: service_healthy
+      api2:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "traefik", "healthcheck", "--ping"]

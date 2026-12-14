@@ -13,7 +13,7 @@ Prérequis : Docker Desktop lancé, un fichier `.env` complété à partir de `.
 
 ```powershell
 docker compose up -d --build        # PostgreSQL + API + interface web
-docker compose ps                   # postgres, qdrant, api, traefik et web doivent être « healthy »
+docker compose ps                   # les 12 services doivent être « healthy » (architecture : docs/architecture_microservices.md)
 ```
 
 - **Interface web : http://127.0.0.1:8078** (saisir le jeton `SCIFORECAST_API_TOKEN` en haut de la page)

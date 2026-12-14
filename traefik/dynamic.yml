@@ -6,12 +6,22 @@ http:
       entryPoints: [web]
       rule: "PathPrefix(`/`)"
       service: orchestrator
+      middlewares: [retry-other-instance]
+  middlewares:
+    # Si une instance ne répond pas (connexion refusée, avant tout envoi de la requête), Traefik réessaie sur
+    # l'autre. Pas de nouvelle tentative après une réponse : un traitement n'est donc jamais lancé deux fois.
+    retry-other-instance:
+      retry:
+        attempts: 2
+        initialInterval: 100ms
   services:
     orchestrator:
       loadBalancer:
-        # Une instance pour l'instant ; les suivantes s'ajoutent ici (étape « répartition de charge »).
+        # Deux instances de l'orchestrateur, en tourniquet. Une instance qui ne répond plus à /health est retirée
+        # du tourniquet jusqu'à son retour.
         servers:
           - url: "http://api:8077"
+          - url: "http://api2:8077"
         healthCheck:
           path: /health
           interval: 5s
