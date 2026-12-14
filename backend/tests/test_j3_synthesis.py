@@ -164,6 +164,7 @@ def run_pipeline(reassign=NO_REASSIGN, extra_writer=(), extra_critic=(), relatio
         {"relations": [{"kind": "contradiction", "topic": "Trust", "side_a": ["W7#01"], "side_b": ["W3#01"],
                         "explanation": "e", "conditions": "c"},
                        {"kind": "nuance", "topic": "bad", "side_a": ["W5#01"], "side_b": ["W1#01"]}]},
+        {"relations": []},  # synthesis-v5 : nouvelle demande pour la relation mal formée (W5#01)
         *extra_writer,
     ], calls)
     critic = llm("c", [
@@ -183,9 +184,9 @@ def run_pipeline(reassign=NO_REASSIGN, extra_writer=(), extra_critic=(), relatio
 def test_build_synthesis_end_to_end():
     s, calls = run_pipeline()
     # thèmes, affectation, seconde affectation (W6, W7 hors thèmes), 2 analyses, tensions ; aucun apport à écrire
-    assert [m for m, _ in calls] == ["w", "w", "w", "w", "w", "w", "c", "c", "c"]
+    assert [m for m, _ in calls] == ["w", "w", "w", "w", "w", "w", "w", "c", "c", "c"]
     assert "W6#01" in calls[2][1]["messages"][1]["content"] and "W1#01" not in calls[2][1]["messages"][1]["content"]
-    assert s.version == "synthesis-v4"
+    assert s.version == "synthesis-v5"
     assert s.themes[0].relations[0].explanation_check == "supported"
     assert [t.theme.label for t in s.themes] == ["Accuracy vs interpretability", "Evaluation"]  # T3 : 1 article
     t1, t2 = s.themes
@@ -238,8 +239,8 @@ def test_coverage_passes_reassign_and_contributions():
     reasons = " | ".join(r.reason for r in t2.rejected if r.item.get("section") == "contributions")
     assert "hors du thème" in reasons and "also reports more" not in json.dumps([r.item for r in t2.rejected])
     # l'apport n'est demandé que pour l'article non cité, avec ses seules affirmations
-    assert [m for m, _ in calls] == ["w"] * 6 + ["c", "c", "c", "w", "c"]
-    contrib_call = calls[9][1]["messages"][1]["content"]
+    assert [m for m, _ in calls] == ["w"] * 7 + ["c", "c", "c", "w", "c"]
+    contrib_call = calls[10][1]["messages"][1]["content"]
     assert "Paper W6" in contrib_call and "W3#01" not in contrib_call
     trace = {r["paper_id"]: r for r in coverage_trace(s, CLAIMS)}
     assert trace["W6"]["status"] == "cité"
@@ -295,6 +296,38 @@ def test_second_reviewer_must_also_accept():
     assert sents[2].check_note == "first says no"
     # le second relecteur ne voit que les phrases acceptées par le premier
     assert '"c"' not in json.dumps(calls[1][1]) and [m for m, _ in calls] == ["c", "w"]
+
+
+def test_nuance_violation_v5():
+    from sciforecast.synthesis.fusion import nuance_violation
+
+    c = ["DP may reduce accuracy close to the baseline."]
+    assert "atténuation" in nuance_violation("W1 reports that DP reduces accuracy.", c)
+    assert nuance_violation("W1 reports that DP may reduce accuracy.", c) is None
+    assert "quantificateur" in nuance_violation("DP often may reduce accuracy.", c)
+    p = ["Accuracy reaches 91% with global epoch = 2 on Fashion-MNIST."]
+    assert "epoch = 2" in nuance_violation("W1 reports 91% accuracy with limited global epochs.", p)
+    assert nuance_violation("W1 reports 91% accuracy with 2 global epochs on Fashion-MNIST.", p) is None
+    assert "absent" in nuance_violation("W1 reports 95% accuracy with 2 global epochs.", p)
+    assert nuance_violation("W4123#02 reports 91% with 2 epochs.", p) is None   # identifiants ignorés
+
+
+def test_malformed_relation_is_asked_again_once():
+    from sciforecast.synthesis.fusion import repair_relations
+
+    calls = []
+    w = llm("w", [{"relations": [{"kind": "nuance", "topic": "t", "side_a": ["W1#01"], "side_b": ["W2#01"],
+                                  "explanation": "e", "conditions": "c"},
+                                 {"kind": "nuance", "topic": "t", "side_a": ["W1#01"], "side_b": ["W1#02"]}]}], calls)
+    failed = [{"item": {"kind": "nuance", "side_a": ["DP reduces accuracy"], "side_b": ["W2#01"]},
+               "reason": "identifiants inconnus ou hors du thème : ['DP reduces accuracy']"},
+              {"item": {"kind": "nuance"}, "reason": "validation : compatible"}]
+    fixed, again, _ = repair_relations(failed, {"W1#01", "W1#02", "W2#01"}, w, origin="theme")
+    assert len(calls) == 1 and "Allowed claim ids: W1#01, W1#02, W2#01" in calls[0][1]["messages"][1]["content"]
+    assert "validation : compatible" not in calls[0][1]["messages"][1]["content"]   # seules les erreurs de forme
+    assert [(r.side_a, r.side_b) for r in fixed] == [(["W1#01"], ["W2#01"])]
+    assert again == []                                     # 2e proposition au-delà du nombre demandé : ignorée
+    assert repair_relations([failed[1]], {"W1#01"}, w, origin="theme") == ([], [], {}) and len(calls) == 1
 
 
 def test_theme_without_results_is_flagged():

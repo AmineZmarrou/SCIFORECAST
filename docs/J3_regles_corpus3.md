@@ -22,6 +22,8 @@ Aucun autre changement (seuils, modèles, autres prompts).
 
 Les contrôles du point 1 peuvent être essayés sur les 20 éléments du contrôle 2 du corpus 2, qui les ont inspirés. Le résultat vérifie le code et n'entre dans aucun verdict.
 
+**Résultat de la mesure de développement** (`scripts/dev_nuance_corpus2.py`, écrit après le code et avant le run) : sur les 20 éléments du contrôle 2 du corpus 2, les contrôles du code auraient rejeté **3 des 5 PARTIEL** (deux « epoch = 2 » omis, une atténuation perdue) et gardé **14 des 15 OUI** (une lacune rejetée à tort : elle reformule une affirmation atténuée sans reprendre l'atténuation). Les 2 PARTIEL non détectés (« close to » devenu « match » dans une phrase qui garde un autre « may » ; condition de partitionnement omise) relèvent du relecteur. Mesure optimiste : faite sur les éléments qui ont inspiré les règles.
+
 ## Corpus 3
 
 - Requête `"graph neural network" AND "drug discovery"`, 2018-2025, 60 articles collectés, 45 ingérés, 30 fiches (fiche-v4, non auditées).
