@@ -1,6 +1,6 @@
 # J3 : rapport (synthèse multi-articles)
 
-État au 2026-12-12. **J3 est clos : T03 n'est pas atteint.** L'amendement (2) des règles interdit un run 5. Les trois contrôles sont rapportés séparément (`docs/J3_regles_evaluation.md`).
+État au 2026-12-14. **T03 n'est atteint sur aucun des deux corpus.** Pilote (XAI) : clos après le run 4, l'amendement (2) interdit un run 5. Second corpus (federated learning) : un run évalué, contrôle 2 fait par une personne sans IA : 15/20, seuil 18. Les contrôles sont rapportés séparément (`docs/J3_regles_evaluation.md`, `docs/J3_regles_corpus2.md`).
 
 ## Runs
 
@@ -58,6 +58,25 @@ Au run 4, les deux accords sont retrouvés dans des points partagés. Les trois 
 - Les divergences et la fidélité s'opposent : le run 3 en construisait de fausses, le run 4 n'en garde aucune. Aucun des quatre runs ne signale correctement les contradictions connues du jeu de test.
 - Le relecteur automatique reste trop indulgent sur la portée et les quantificateurs.
 
+## Second corpus : federated learning (2026-12-14)
+
+Règles écrites avant le run : `docs/J3_regles_corpus2.md`. Code de synthèse inchangé depuis le run 4 du pilote. Session `20261212T115445Z-9a5dd8`, 30 fiches (non auditées), un seul lancement.
+
+| Condition de T03 | Résultat |
+|---|---|
+| Au moins 20 articles cités | **oui : 20 sur 27** |
+| Chaque thème cite ses sources | **oui** (code) |
+| Contrôle 2 : au moins 18/20 OUI, sans IA | **non : 15/20** (5 PARTIEL, 0 NON), fait par le relecteur lui-même |
+
+- **Contrôle 1** : non applicable (pas de contradictions connues écrites à l'avance pour ce corpus).
+- **Contrôle 3** : 0 relation retrouvée sur 5 relevées ; relecture faite par IA, aveugle non garanti : indicatif (`docs/J3_corpus2_controle3.md`).
+- Détail du contrôle 2 : `docs/J3_corpus2_controle2.md`.
+
+**Ce que montrent les deux corpus.** Les défauts sont les mêmes :
+1. Perte de précision : une condition, une valeur ou une nuance de l'affirmation disparaît (« proche de » devient « égal à », une valeur exacte devient une formulation générale, une possibilité devient une certitude). Aucun élément inventé sur ce corpus (0 NON).
+2. Relations presque absentes : le filtre de fidélité en rejette la plupart ; sur ce corpus, 3 rejets sur 9 viennent d'erreurs de forme du rédacteur (texte de l'affirmation à la place de son identifiant).
+
+La fidélité mesurée sans IA (75 %) est proche de celle du pilote au run 4 (80 %, relecture par IA). Les phrases simples, les lacunes et les apports d'articles sont fidèles ; les relations ne le sont pas (0/2).
 ## Pistes pour une version future (hors J3)
 
 Ces pistes ne seront pas essayées sur ce jeu de test, qui a déjà servi à quatre séries de corrections. Il faudra un nouveau corpus ou un nouveau jeu de test.
@@ -65,3 +84,5 @@ Ces pistes ne seront pas essayées sur ce jeu de test, qui a déjà servi à qua
 - Points partagés : vérifier par le code que chaque article cité a sa propre affirmation proche (similarité d'embeddings) de la proposition.
 - Portée : faire vérifier par le relecteur la conservation du domaine (ex. cybersécurité) et des quantificateurs (« certains », « heuristiques »).
 - Relecture humaine sans IA pour toute validation.
+- Précision : vérifier par le code que les nombres et les valeurs de paramètres des affirmations citées se retrouvent dans la phrase (« global epoch = 2 », « ε »).
+- Relations : rejeter et redemander une fois une relation mal formée (texte au lieu d'identifiant), au lieu de la perdre.
