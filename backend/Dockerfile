@@ -1,6 +1,6 @@
 # Image de l'API SciForecast AI (J6). Construite depuis la racine du dépôt :
 #   docker compose build api
-FROM python:3.12-slim
+FROM python:3.12.16-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -9,9 +9,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     HF_HUB_DISABLE_SYMLINKS_WARNING=1
 
 WORKDIR /app
-COPY backend/pyproject.toml backend/pyproject.toml
+COPY backend/pyproject.toml backend/requirements.lock backend/
 COPY backend/sciforecast backend/sciforecast
-RUN pip install --retries 10 ./backend
+# Versions exactes (requirements.lock) : l'image ne change pas quand une bibliothèque publie une nouvelle version.
+RUN pip install --retries 10 -c backend/requirements.lock ./backend
 
 # Utilisateur sans privilèges (moindre privilège) ; les données sont montées dans /data.
 RUN useradd --create-home --uid 10001 sciforecast && mkdir -p /data && chown sciforecast /data

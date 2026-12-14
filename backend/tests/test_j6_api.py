@@ -125,8 +125,10 @@ def test_secrets_never_returned(data):
     assert all("SECRET-OPENALEX-KEY" not in b for b in bodies)
 
 
-def test_refuses_public_bind_without_token(data):
+def test_refuses_public_bind_without_token(data, monkeypatch):
     from sciforecast.api.app import check_exposure
+
+    monkeypatch.delenv("SCIFORECAST_API_HOST", raising=False)  # l'image Docker le fixe à 0.0.0.0
 
     with pytest.raises(SystemExit, match="sans SCIFORECAST_API_TOKEN"):
         check_exposure(Settings(sciforecast_data_dir=data, SCIFORECAST_API_HOST="0.0.0.0", _env_file=None))
