@@ -39,6 +39,8 @@ Les contrôles du point 1 peuvent être essayés sur les 20 éléments du contr�
 
 **Panne technique du premier lancement de la synthèse (2026-12-14).** Le lancement s'est arrêté pendant l'affectation des affirmations aux thèmes : un élément de la réponse du LLM était une chaîne de caractères au lieu d'un objet, et le code a planté au lieu de l'ignorer. Aucune synthèse n'a été produite. Correction (avant la relance) : un élément mal formé est ignoré dans les trois boucles concernées, comme dans le reste du code ; aucun changement pour les réponses correctes. La synthèse est relancée une fois, comme le permettent les règles.
 
+**Deuxième panne technique (2026-12-14).** La relance est restée bloquée 1 h 45 sans produire de synthèse : le quota journalier gratuit de Groq était presque épuisé (60 requêtes restantes par modèle) après la génération de 60 fiches dans la journée. Le lancement a été arrêté (redémarrage du service `synthesis`) avant d'avoir écrit quoi que ce soit. La synthèse sera relancée une fois, le quota renouvelé. Code inchangé.
+
 ## Contrôles et validation
 
 - Contrôle 1 : non applicable (pas de contradictions connues écrites à l'avance).
