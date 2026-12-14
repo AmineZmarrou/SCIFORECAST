@@ -183,6 +183,7 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
                 try:
                     r = call_from_thread("collection", settings.collection_service_url, internal_token,
                                          collection_breaker, "POST", "/collect", transport=service_transport,
+                                         timeout_s=settings.service_step_timeout_s,
                                          json={"session_id": session_id, "job_id": getattr(control, "job_id", None),
                                                "filters": req.filters.model_dump(mode="json"),
                                                "max_cost_usd": budget})
@@ -374,7 +375,7 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
         """Étape d'un traitement long confiée à un service : (code, messages d'erreur), comme une commande."""
         try:
             r = call_from_thread(name, base_url, internal_token, breaker, "POST", path,
-                                 transport=service_transport, **kwargs)
+                                 transport=service_transport, timeout_s=settings.service_step_timeout_s, **kwargs)
         except ServiceUnavailable as exc:
             return 1, str(exc)
         if r.status_code != 200:

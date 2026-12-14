@@ -55,6 +55,8 @@ class Settings(BaseSettings):
     rag_service_url: str | None = Field(None, validation_alias="SCIFORECAST_RAG_URL")
     analysis_service_url: str | None = Field(None, validation_alias="SCIFORECAST_ANALYSIS_URL")
     synthesis_service_url: str | None = Field(None, validation_alias="SCIFORECAST_SYNTHESIS_URL")
+    # Délai d'attente d'une étape longue confiée à un service (ingestion, fiches, synthèse : quotas gratuits lents).
+    service_step_timeout_s: float = Field(3 * 3600, gt=0, validation_alias="SCIFORECAST_SERVICE_STEP_TIMEOUT_S")
 
     # --- LLM (API compatible OpenAI : Groq par défaut, Ollama possible) ---------
     # Ollama local : LLM_BASE_URL=http://localhost:11434/v1 et LLM_MODEL=qwen3:4b
