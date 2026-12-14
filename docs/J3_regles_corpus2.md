@@ -19,6 +19,11 @@ Le corpus pilote (XAI) a servi à quatre séries de corrections (runs 1 à 4, `d
 3. **Échantillon du contrôle 3 tiré avant la synthèse** : graine 83, 24 affirmations de contenu, au plus 2 par article.
 4. La synthèse existante (12/12/2026) est conservée dans `run0-non-evaluee/` et n'entre dans aucun verdict : elle a pu être vue dans l'interface.
 
+## Préparation faite (2026-12-14, avant la synthèse évaluée)
+
+- Fiches : 30 (relecture terminée pour 29 ; elle a de nouveau échoué pour 1, relancée une fois comme prévu). 98 affirmations conservées sur 251 proposées.
+- Échantillon du contrôle 3 : `data/audit/J3_aveugle_sources_corpus2.md`, graine 83, 24 affirmations de 24 articles, empreinte SHA-256 commençant par `CC11B1944AA835F1`.
+
 ## Run évalué
 
 - **Un seul lancement** de la synthèse. Une relance n'est permise que pour une panne technique (quota, réseau, VPN), signalée.

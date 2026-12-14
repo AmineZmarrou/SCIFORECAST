@@ -1,6 +1,6 @@
 """Contrôle 3 de J3 : échantillon aveugle d'affirmations sources, tiré AVANT le run évalué.
 
-Usage : python scripts/make_blind_sample.py [graine=41] [taille=24]
+Usage : python scripts/make_blind_sample.py [graine=41] [taille=24] [run] [session=pilote] [fiches=référence]
 Sortie : data/audit/J3_aveugle_sources.md et J3_aveugle_sources.json (hors Git : extraits d'articles).
 Règle (docs/J3_regles_evaluation.md) : affirmations de contenu, hors descriptions et doublons, au plus 2 par
 article, réparties sur le plus grand nombre d'articles possible.
@@ -20,8 +20,10 @@ seed = int(sys.argv[1]) if len(sys.argv) > 1 else 41
 size = int(sys.argv[2]) if len(sys.argv) > 2 else 24
 run = sys.argv[3] if len(sys.argv) > 3 else "run 2"  # run évalué ; à partir du run 4, fichier distinct
 tag = "" if run == "run 2" else "_" + run.replace(" ", "")
+session = sys.argv[4] if len(sys.argv) > 4 else PILOT_SESSION_ID
+version = sys.argv[5] if len(sys.argv) > 5 else REFERENCE_FICHES_VERSION
 s = get_settings()
-claims = load_claims(s.sciforecast_data_dir / "fiches" / PILOT_SESSION_ID / REFERENCE_FICHES_VERSION)
+claims = load_claims(s.sciforecast_data_dir / "fiches" / session / version)
 emb = FastEmbedDense(s.embedding_model, s.sciforecast_data_dir / "models")
 dup = find_duplicates(claims, emb.embed_documents([content_text(c.statement) for c in claims]))
 # Les affirmations des échantillons précédents ont été vues avec la synthèse : elles sont exclues.
