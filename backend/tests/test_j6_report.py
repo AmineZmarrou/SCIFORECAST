@@ -78,6 +78,18 @@ def test_scenarios_section(data):
     assert "non relues par une personne" in html
 
 
+def test_networks_section(data):
+    assert "Réseaux de citations et de collaboration</b> : non calculés" in build_html(load_inputs(data, SID, "fiche-v5"))
+    write(data / "trends" / SID / "networks.json", {
+        "session_id": SID, "papers": 2, "papers_with_references": 2, "citation_edges": 1, "isolated_papers": 0,
+        "most_cited_in_corpus": [{"id": "W2", "title": "Titre <x>", "year": 2020, "cited_by_corpus": 1}],
+        "common_references": [], "authors": 3, "coauthor_edges": 2, "collaboration_components": 1,
+        "largest_component_authors": 3, "top_authors": [], "countries": [{"country": "MA", "papers": 2}],
+        "international_share": 0.5, "notes": []})
+    html = build_html(load_inputs(data, SID, "fiche-v5"))
+    assert "1 citations entre articles" in html and "Titre &lt;x&gt;" in html and "50 %" in html and "MA 2" in html
+
+
 def test_verification_section(data):
     assert "Contrôle non lancé" in build_html(load_inputs(data, SID, "fiche-v5"))
     write(data / "verification" / SID / "verification.json", {

@@ -84,6 +84,8 @@ def _parser() -> argparse.ArgumentParser:
 
     sub.add_parser("backtest", help="J5 : tests historiques de la procédure (coupures 2020-2024, F17)")
     sub.add_parser("scenarios", help="J4 : scénarios haut, central, bas, datés et réfutables (F15)")
+    nw = sub.add_parser("networks", help="J4 : réseaux de citations et de collaboration de la session (F13)")
+    nw.add_argument("--session", default=PILOT_SESSION_ID)
 
     vf = sub.add_parser("verify", help="J5 : contrôle des preuves (références, rétractations, soutien textuel, F16)")
     vf.add_argument("--session", default=PILOT_SESSION_ID)
@@ -158,6 +160,44 @@ def _verify(args: argparse.Namespace, settings: Settings) -> int:
             print(f"  à revoir : {s['claim_id']} ({s['field']}) — {s['problem']}")
     print(f"Identifiants de la synthèse sans affirmation : {missing_ids or 'aucun'}")
     print(f"Résultats : {out / 'verification.json'}")
+    return 0
+
+
+def _networks(args: argparse.Namespace, settings: Settings) -> int:
+    from .api.store import SESSION_RE
+    from .trends.networks import build
+
+    if not SESSION_RE.match(args.session):
+        print("Identifiant de session invalide.", file=sys.stderr)
+        return 2
+    corpus = settings.sciforecast_data_dir / "corpus" / args.session / "papers.json"
+    if not corpus.exists():
+        print(f"Session introuvable : {args.session}", file=sys.stderr)
+        return 2
+    papers = json.loads(corpus.read_text(encoding="utf-8"))
+    with OpenAlexClient(
+        base_url=settings.openalex_base_url,
+        api_key=settings.openalex_api_key.get_secret_value() if settings.openalex_api_key else None,
+        mailto=settings.openalex_mailto, timeout_s=settings.openalex_timeout_s,
+        max_retries=settings.openalex_max_retries,
+    ) as client:
+        r = build(client, args.session, papers)
+    out = settings.sciforecast_data_dir / "trends" / args.session
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "networks.json").write_text(r.model_dump_json(indent=1), encoding="utf-8")
+    print(f"Citations : {r.citation_edges} liens internes entre {r.papers} articles "
+          f"({r.papers_with_references} avec références) ; isolés : {r.isolated_papers}")
+    for p in r.most_cited_in_corpus[:5]:
+        print(f"  cité {p['cited_by_corpus']}× par le corpus : {p['id']} ({p['year']}) {str(p['title'])[:70]}")
+    for p in r.common_references[:5]:
+        print(f"  référence commune ({p['cited_by_corpus']} articles) : {p['id']} ({p['year']}) {str(p['title'])[:60]}")
+    print(f"Collaboration : {r.authors} auteurs, {r.coauthor_edges} liens, {r.collaboration_components} groupes "
+          f"(le plus grand : {r.largest_component_authors} auteurs) ; articles internationaux : "
+          + (f"{r.international_share:.0%}" if r.international_share is not None else "inconnu"))
+    print("  pays : " + ", ".join(f"{c['country']} {c['papers']}" for c in r.countries[:8]))
+    for n in r.notes:
+        print(f"  Note : {n}")
+    print(f"Coût : {r.cost_usd:.4f} $ | résultats : {out / 'networks.json'}")
     return 0
 
 
@@ -381,6 +421,8 @@ def main(argv: list[str] | None = None) -> int:
         return _backtest(settings)
     if args.command == "scenarios":
         return _scenarios(settings)
+    if args.command == "networks":
+        return _networks(args, settings)
     if args.command == "verify":
         return _verify(args, settings)
     return _collect(args, settings)

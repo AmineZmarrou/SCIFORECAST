@@ -98,6 +98,7 @@ def load_inputs(data_dir: Path, session_id: str, fiches_version: str) -> dict:
         "trends": trends,
         "keywords": _read(trends_dir / "keywords.json"),
         "trend_profile": profile,
+        "networks": _read(data_dir / "trends" / session_id / "networks.json"),
         "verification": _read(data_dir / "verification" / session_id / "verification.json"),
         # scénarios écrits à la main pour le pilote : seulement avec les tendances du pilote
         "scenarios": _read(data_dir / "trends" / "scenarios.json") if trends_dir != own else None,
@@ -229,7 +230,7 @@ def _trends(d: dict) -> str:
     out = "<h2>4. Tendances et prévision</h2>"
     t = d["trends"]
     if not t:
-        return out + "<p class='status'>Les tendances n'ont pas encore été calculées.</p>"
+        return out + "<p class='status'>Les tendances n'ont pas encore été calculées.</p>" + _networks(d)
     if t.get("_other_query"):
         out += f"<p class='status'>Attention : tendances calculées pour une autre requête ({e(t['series']['query'])}).</p>"
     start = (d["session"].get("filters") or {}).get("year_start") or 2017
@@ -258,7 +259,33 @@ def _trends(d: dict) -> str:
         out += "<p><b>Mots-clés en forte hausse</b> : " + e(", ".join(
             f"{k['label']} (×{k['growth']:.1f})" if k.get("growth") else f"{k['label']} (nouveau)" for k in kw["emerging"][:8]))
         out += "</p><p><b>En recul</b> : " + e(", ".join(f"{k['label']} (×{k['decline']:.2f})" for k in kw["declining"][:8])) + "</p>"
-    return out
+    return out + _networks(d)
+
+
+def _networks(d: dict) -> str:
+    n = d.get("networks")
+    if not n:
+        return ("<p><b>Réseaux de citations et de collaboration</b> : non calculés "
+                "(python -m sciforecast.cli networks --session &lt;id&gt;).</p>")
+    out = (f"<p><b>Réseau de citations</b> : {n['citation_edges']} citations entre articles du corpus "
+           f"({n['papers_with_references']} articles sur {n['papers']} ont des références dans OpenAlex) ; "
+           f"{n['isolated_papers']} article(s) ni cité(s) ni citant(s) dans le corpus.</p>")
+    if n["most_cited_in_corpus"]:
+        out += "<table><tr><th>Le plus cité par le corpus</th><th>Année</th><th>Citations</th></tr>" + "".join(
+            f"<tr><td>{e(p['title'])}</td><td>{e(p['year'])}</td><td>{e(p['cited_by_corpus'])}</td></tr>"
+            for p in n["most_cited_in_corpus"][:5]) + "</table>"
+    if n["common_references"]:
+        out += "<table><tr><th>Référence commune (hors corpus)</th><th>Année</th><th>Articles</th></tr>" + "".join(
+            f"<tr><td>{e(p['title'] or p['id'])}</td><td>{e(p['year'])}</td><td>{e(p['cited_by_corpus'])}</td></tr>"
+            for p in n["common_references"][:5]) + "</table>"
+    share = n.get("international_share")
+    out += (f"<p><b>Collaboration</b> : {n['authors']} auteurs, {n['collaboration_components']} groupes "
+            f"(le plus grand : {n['largest_component_authors']} auteurs) ; articles associant plusieurs pays : "
+            + (f"{share * 100:.0f} %" if share is not None else "inconnu") + ". Pays : "
+            + e(", ".join(f"{c['country']} {c['papers']}" for c in n["countries"][:8])) + ".</p>"
+            "<p class='muted'>Le réseau décrit ce corpus, pas le domaine ; un auteur peut avoir plusieurs "
+            "identifiants OpenAlex.</p>")
+    return out + "".join(f"<p class='muted'>{e(x)}</p>" for x in n.get("notes") or [])
 
 
 def _scenarios_and_limits(d: dict) -> str:
