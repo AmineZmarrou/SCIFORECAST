@@ -41,6 +41,8 @@ Les contrôles du point 1 peuvent être essayés sur les 20 éléments du contr�
 
 **Deuxième panne technique (2026-12-14).** La relance est restée bloquée 1 h 45 sans produire de synthèse ni de message dans le journal du service. Cause non établie ; cause probable : le quota journalier gratuit de Groq, presque épuisé (60 requêtes restantes par modèle au moment de l'arrêt) après 60 fiches générées dans la journée, qui impose de longues attentes. Le lancement a été arrêté (redémarrage du service `synthesis`) avant d'avoir écrit quoi que ce soit. La synthèse sera relancée une fois, le quota renouvelé. Code inchangé.
 
+**Troisième panne technique (2026-12-14, lancement de 14 h 23 UTC).** Cause établie cette fois : le journal du service montre des refus HTTP 429 de Groq et des attentes d'environ 11 à 12 minutes ; il restait 60 requêtes sur 100 par jour pour chaque modèle, insuffisant pour une synthèse complète. Lancement arrêté à 15 h 00 sans sortie. **Règle ajoutée avant la prochaine relance** : ne lancer la synthèse que si le quota journalier des deux modèles est renouvelé (au moins 95 requêtes restantes sur 100). Code inchangé.
+
 ## Contrôles et validation
 
 - Contrôle 1 : non applicable (pas de contradictions connues écrites à l'avance).
