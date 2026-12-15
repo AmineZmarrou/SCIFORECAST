@@ -16,5 +16,5 @@ Paires examinées et jugées **compatibles** (tension apparente, pas de relation
 
 ## Réserves déclarées
 
-- **Évaluation faite par une IA**, déclarée comme telle. Les règles (`docs/J3_regles_corpus2.md`) demandent un contrôle humain sans IA : ce contrôle est rapporté comme indicatif.
+- **Évaluation faite par une IA**, déclarée comme telle. Les règles (`docs/J3/J3_regles_corpus2.md`) demandent un contrôle humain sans IA : ce contrôle est rapporté comme indicatif.
 - Le relecteur n'a ouvert ni l'onglet Synthèse, ni le PDF, ni `synthesis.md` de ce corpus. Il ne peut pas confirmer s'il a vu la synthèse non évaluée du 12/12 : l'aveugle n'est pas garanti.

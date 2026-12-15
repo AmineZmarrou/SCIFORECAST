@@ -1,6 +1,6 @@
 # J3 : dernier essai, troisième corpus (GNN et découverte de médicaments), run 1
 
-Règles : `docs/J3_regles_corpus3.md`. Synthèse lancée le 2026-12-15 à 10 h 54 UTC (synthesis-v5), quota Groq à 98/100 pour les deux modèles (règle : au moins 95), terminée en 12 minutes. Ce lancement suit trois pannes techniques déclarées sans sortie. Sorties figées dans `data/synthesis/20261214T104545Z-706fe8/run1/`.
+Règles : `docs/J3/J3_regles_corpus3.md`. Synthèse lancée le 2026-12-15 à 10 h 54 UTC (synthesis-v5), quota Groq à 98/100 pour les deux modèles (règle : au moins 95), terminée en 12 minutes. Ce lancement suit trois pannes techniques déclarées sans sortie. Sorties figées dans `data/synthesis/20261214T104545Z-706fe8/run1/`.
 
 ## Résultats calculés par le code
 
@@ -20,7 +20,7 @@ Rejets principaux : 14 par le nouveau contrôle des nuances (v5), 14 par la rele
 
 ## Contrôle 3 (indicatif : relevés produits avec une IA puis validés par le relecteur ; en aveugle)
 
-Relevés : `docs/J3_controle3_releves_corpus3.md`. **4 relevées, 0 retrouvée, 4 omises.** La synthèse ne garde ni point partagé ni relation : aucun accord ni aucune nuance ne peut y figurer.
+Relevés : `docs/J3/J3_controle3_releves_corpus3.md`. **4 relevées, 0 retrouvée, 4 omises.** La synthèse ne garde ni point partagé ni relation : aucun accord ni aucune nuance ne peut y figurer.
 
 ## Contrôle 2 (décide de T03)
 

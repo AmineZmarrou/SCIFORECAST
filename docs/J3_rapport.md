@@ -1,15 +1,15 @@
 # J3 : rapport (synthèse multi-articles)
 
-État au 2026-12-15. **J3 est clos : T03 n'est atteint sur aucun des trois corpus.** Le troisième corpus était le dernier essai prévu (`docs/J3_regles_corpus3.md`) ; aucune autre version ni autre corpus ne sera évalué. Les contrôles sont rapportés séparément.
+État au 2026-12-15. **J3 est clos : T03 n'est atteint sur aucun des trois corpus.** Le troisième corpus était le dernier essai prévu (`docs/J3/J3_regles_corpus3.md`) ; aucune autre version ni autre corpus ne sera évalué. Les contrôles sont rapportés séparément.
 
 ## Runs
 
 | Run | Version | Articles cités | Fidélité (contrôle 2) | Relations gardées | Statut |
 |---|---|---|---|---|---|
-| 1 | synthesis-v1 | 16/20 | — | — | base figée (`docs/J3_baseline_run1.md`) |
+| 1 | synthesis-v1 | 16/20 | — | — | base figée (`docs/J3/J3_baseline_run1.md`) |
 | 2 | synthesis-v2 | 14/20 | non évaluée | 4 | figé |
-| 3 | synthesis-v3 | 19/20 | 12/20 | 7 | figé (`docs/J3_run3.md`) |
-| 4 | synthesis-v4 | **20/20** | **16/20** | **0** | figé (`docs/J3_run4.md`), run final |
+| 3 | synthesis-v3 | 19/20 | 12/20 | 7 | figé (`docs/J3/J3_run3.md`) |
+| 4 | synthesis-v4 | **20/20** | **16/20** | **0** | figé (`docs/J3/J3_run4.md`), run final |
 
 ## Conditions de T03 au run 4
 
@@ -33,8 +33,8 @@ Le run 4 ne garde aucune relation : les trois contradictions connues du jeu de t
 
 ## Contrôle 2 : fidélité (sortie vers sources)
 
-- Run 3 : 12 OUI / 8 PARTIEL / 0 NON (`docs/J3_controle2_run3.md`).
-- Run 4 : **16 OUI / 4 PARTIEL / 0 NON** (`docs/J3_controle2_run4.md`). Les erreurs restantes sont des pertes de portée et de quantificateurs (n° 14, 15, 20) et un point partagé soutenu par un seul article (n° 9).
+- Run 3 : 12 OUI / 8 PARTIEL / 0 NON (`docs/J3/J3_controle2_run3.md`).
+- Run 4 : **16 OUI / 4 PARTIEL / 0 NON** (`docs/J3/J3_controle2_run4.md`). Les erreurs restantes sont des pertes de portée et de quantificateurs (n° 14, 15, 20) et un point partagé soutenu par un seul article (n° 9).
 
 ## Contrôle 3 : omissions (sources vers sortie)
 
@@ -60,7 +60,7 @@ Au run 4, les deux accords sont retrouvés dans des points partagés. Les trois 
 
 ## Second corpus : federated learning (2026-12-14)
 
-Règles écrites avant le run : `docs/J3_regles_corpus2.md`. Code de synthèse inchangé depuis le run 4 du pilote. Session `20261212T115445Z-9a5dd8`, 30 fiches (non auditées), un seul lancement.
+Règles écrites avant le run : `docs/J3/J3_regles_corpus2.md`. Code de synthèse inchangé depuis le run 4 du pilote. Session `20261212T115445Z-9a5dd8`, 30 fiches (non auditées), un seul lancement.
 
 | Condition de T03 | Résultat |
 |---|---|
@@ -69,8 +69,8 @@ Règles écrites avant le run : `docs/J3_regles_corpus2.md`. Code de synthèse i
 | Contrôle 2 : au moins 18/20 OUI, sans IA | **non : 15/20** (5 PARTIEL, 0 NON), fait par le relecteur lui-même |
 
 - **Contrôle 1** : non applicable (pas de contradictions connues écrites à l'avance pour ce corpus).
-- **Contrôle 3** : 0 relation retrouvée sur 5 relevées ; relecture faite par IA, aveugle non garanti : indicatif (`docs/J3_corpus2_controle3.md`).
-- Détail du contrôle 2 : `docs/J3_corpus2_controle2.md`.
+- **Contrôle 3** : 0 relation retrouvée sur 5 relevées ; relecture faite par IA, aveugle non garanti : indicatif (`docs/J3/J3_corpus2_controle3.md`).
+- Détail du contrôle 2 : `docs/J3/J3_corpus2_controle2.md`.
 
 **Ce que montrent les deux corpus.** Les défauts sont les mêmes :
 1. Perte de précision : une condition, une valeur ou une nuance de l'affirmation disparaît (« proche de » devient « égal à », une valeur exacte devient une formulation générale, une possibilité devient une certitude). Aucun élément inventé sur ce corpus (0 NON).
@@ -79,7 +79,7 @@ Règles écrites avant le run : `docs/J3_regles_corpus2.md`. Code de synthèse i
 La fidélité mesurée sans IA (75 %) est proche de celle du pilote au run 4 (80 %, relecture par IA). Les phrases simples, les lacunes et les apports d'articles sont fidèles ; les relations ne le sont pas (0/2).
 ## Troisième corpus (dernier essai) : GNN et découverte de médicaments (2026-12-15)
 
-Règles écrites avant le code : `docs/J3_regles_corpus3.md`. Code : synthesis-v5 (contrôle des nuances par le code, nouvelle demande des relations mal formées). Session `20261214T104545Z-706fe8`, 30 fiches (non auditées). Trois lancements arrêtés pour panne technique sans sortie (élément mal formé du LLM, quota Groq), puis un lancement complet.
+Règles écrites avant le code : `docs/J3/J3_regles_corpus3.md`. Code : synthesis-v5 (contrôle des nuances par le code, nouvelle demande des relations mal formées). Session `20261214T104545Z-706fe8`, 30 fiches (non auditées). Trois lancements arrêtés pour panne technique sans sortie (élément mal formé du LLM, quota Groq), puis un lancement complet.
 
 | Condition de T03 | Résultat |
 |---|---|
@@ -88,8 +88,8 @@ Règles écrites avant le code : `docs/J3_regles_corpus3.md`. Code : synthesis-v
 | Contrôle 2 : au moins 18/20 OUI | **non : 17/20** (2 PARTIEL, 1 NON), fait par le relecteur lui-même |
 
 - Contrôle 1 : non applicable.
-- Contrôle 3 : 0 relation retrouvée sur 4 ; relevés produits avec une IA puis validés par le relecteur : indicatif (`docs/J3_corpus3_run1.md`).
-- Détail du contrôle 2 : `docs/J3_corpus3_controle2.md`.
+- Contrôle 3 : 0 relation retrouvée sur 4 ; relevés produits avec une IA puis validés par le relecteur : indicatif (`docs/J3/J3_corpus3_run1.md`).
+- Détail du contrôle 2 : `docs/J3/J3_corpus3_controle2.md`.
 - **La synthèse ne garde aucun point partagé ni aucune relation** : elle ne signale ni accord ni divergence entre articles.
 
 ## Bilan des trois corpus

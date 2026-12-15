@@ -5,6 +5,32 @@ Plateforme intelligente de recherche scientifique, de fusion des connaissances e
 > Source : `SciForecast_AI_Cahier_des_charges_v1.pdf` (version 1.0, statut : référence initiale à valider).
 > Projet d'ingénierie Data & IA, prototype évolutif développé en 12 semaines. Domaine pilote : l'intelligence artificielle.
 
+## État du projet (2026-12-15)
+
+| Jalon | Statut |
+|---|---|
+| J1 collecte | validé (T01) |
+| J2 fiches | validé (T02, audit humain 95 %) |
+| J3 synthèse | clos, **T03 non atteint** : fidélité 17/20 au mieux (seuil 18), divergences entre articles non fiables |
+| J4 tendances, réseaux, scénarios | fait ; hypothèses des scénarios à relire par une personne |
+| J5 tests historiques, preuves | T05 atteint ; recherche de contre-preuves non faite |
+| J6 intégration | fait (T06) : 12 services Docker, deux orchestrateurs, 281 tests |
+
+Index de la documentation : [docs/README.md](docs/README.md). Scripts : [backend/scripts/README.md](backend/scripts/README.md).
+
+## Organisation du dépôt
+
+```
+backend/sciforecast/   code Python : api/ (orchestrateur), services/ (7 microservices), collect, connectors,
+                       documents, index, analysis, synthesis, trends, verify, report, storage
+backend/tests/         tests (pytest, aucun appel réseau)
+backend/scripts/       outils d'audit, d'évaluation et d'exploitation
+frontend/              interface React (Vite) servie par nginx ; e2e/ : test de l'interface
+traefik/               passerelle et répartition de charge
+docs/                  rapports par jalon ; docs/J3/ : protocole et contrôles de la synthèse
+data/                  données locales, hors Git (corpus, fiches, audits, index, rapports PDF)
+```
+
 ---
 
 ## Démarrage rapide (Docker)

@@ -4,7 +4,7 @@ Figé le 2026-12-09, **avant toute correction de la chaîne de synthèse**. Ce d
 
 | Élément | Valeur |
 |---|---|
-| Jeu de test | `docs/J3_jeu_de_test.md`, commit `a846580` (2026-12-09 21:04 UTC), écrit avant toute exécution |
+| Jeu de test | `docs/J3/J3_jeu_de_test.md`, commit `a846580` (2026-12-09 21:04 UTC), écrit avant toute exécution |
 | Code de la chaîne | commit `15e014d`, `synthesis-v1` |
 | Fiches | `fiche-v5` (149 affirmations, 20 articles) |
 | Modèles | rédaction `openai/gpt-oss-120b`, validation `qwen/qwen3.8-27b` (Groq) |

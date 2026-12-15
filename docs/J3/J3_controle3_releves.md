@@ -14,5 +14,5 @@ Total : 2 accords, 3 nuances, 0 contradiction.
 
 ## Réserves déclarées par le relecteur
 
-- **Pas entièrement en aveugle.** Le relecteur a vu la première relation de la grille du contrôle 2 avant de finir ce contrôle. D'autres relations du run 2 avaient aussi été affichées dans la conversation (captures du rapport PDF, voir `docs/J3_run3.md`).
-- **Relecture faite avec une IA**, et non par une personne seule. Les règles (`docs/J3_regles_evaluation.md`) prévoient un relecteur humain. Ce contrôle est donc rapporté comme « relecture assistée par IA, non aveugle ».
+- **Pas entièrement en aveugle.** Le relecteur a vu la première relation de la grille du contrôle 2 avant de finir ce contrôle. D'autres relations du run 2 avaient aussi été affichées dans la conversation (captures du rapport PDF, voir `docs/J3/J3_run3.md`).
+- **Relecture faite avec une IA**, et non par une personne seule. Les règles (`docs/J3/J3_regles_evaluation.md`) prévoient un relecteur humain. Ce contrôle est donc rapporté comme « relecture assistée par IA, non aveugle ».

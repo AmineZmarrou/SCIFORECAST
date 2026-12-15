@@ -1,6 +1,6 @@
 # J3 : second corpus (federated learning), run 1
 
-Règles : `docs/J3_regles_corpus2.md`. Synthèse lancée une fois le 2026-12-14 (synthesis-v4, code du run 4 du pilote, sans modification), sans panne technique. Sorties figées dans `data/synthesis/20261212T115445Z-9a5dd8/run1/`.
+Règles : `docs/J3/J3_regles_corpus2.md`. Synthèse lancée une fois le 2026-12-14 (synthesis-v4, code du run 4 du pilote, sans modification), sans panne technique. Sorties figées dans `data/synthesis/20261212T115445Z-9a5dd8/run1/`.
 
 Ce document ne donne que des comptes, pour ne pas fausser le contrôle 3.
 

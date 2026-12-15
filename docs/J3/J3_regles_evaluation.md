@@ -1,11 +1,11 @@
 # J3 : règles d'évaluation (écrites avant les corrections)
 
-Écrites le 2026-12-09, après le gel du run 1 (`docs/J3_baseline_run1.md`) et **avant** toute modification de la chaîne. Elles s'appliquent au run 2 et aux suivants. Toute modification ultérieure de ces règles sera datée dans l'historique Git et signalée dans le rapport.
+Écrites le 2026-12-09, après le gel du run 1 (`docs/J3/J3_baseline_run1.md`) et **avant** toute modification de la chaîne. Elles s'appliquent au run 2 et aux suivants. Toute modification ultérieure de ces règles sera datée dans l'historique Git et signalée dans le rapport.
 
 ## Principes
 
 1. **Un seul run d'évaluation.** Après les corrections générales, la synthèse est relancée une fois. Ce run 2 est celui qui est évalué. Un autre run ne sera fait que pour corriger une panne technique (quota, réseau, JSON invalide), et ce sera signalé.
-2. **Le jeu de test original ne change pas.** `docs/J3_jeu_de_test.md` (commit `a846580`) reste tel quel. Si une lecture indépendante montre qu'une étiquette attendue était fausse, le verdict selon l'étiquette d'origine est conservé et la correction est faite dans une nouvelle version, `docs/J3_jeu_de_test_v2.md`, datée et justifiée.
+2. **Le jeu de test original ne change pas.** `docs/J3/J3_jeu_de_test.md` (commit `a846580`) reste tel quel. Si une lecture indépendante montre qu'une étiquette attendue était fausse, le verdict selon l'étiquette d'origine est conservé et la correction est faite dans une nouvelle version, `docs/J3/J3_jeu_de_test_v2.md`, datée et justifiée.
 3. **Les trois contrôles sont rapportés séparément**, sans score combiné.
 4. **Le seuil du validateur de contradictions ne change pas** tant que la formulation des sources de C2 et C3 n'a pas été relue par une personne.
 

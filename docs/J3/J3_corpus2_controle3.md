@@ -1,6 +1,6 @@
 # J3 corpus 2 : contrôle 3 (omissions), résultat
 
-Relevés : `docs/J3_controle3_releves_corpus2.md` (commités avant la comparaison, `3131a3f`). Comparaison : `python scripts/eval_j3_control3.py corpus2`. **Relecture faite par IA, aveugle non garanti : résultat indicatif.**
+Relevés : `docs/J3/J3_controle3_releves_corpus2.md` (commités avant la comparaison, `3131a3f`). Comparaison : `python scripts/eval_j3_control3.py corpus2`. **Relecture faite par IA, aveugle non garanti : résultat indicatif.**
 
 ## Résultat
 

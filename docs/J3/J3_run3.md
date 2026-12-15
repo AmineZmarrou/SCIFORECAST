@@ -1,6 +1,6 @@
 # J3 : run 3 (synthesis-v3, couverture)
 
-Run lancé le 2026-12-12 selon l'amendement des règles (`docs/J3_regles_evaluation.md`, commit `f698813`), avec le code du commit `c852c51`. Un seul lancement, sans panne technique (attentes de quota Groq normales). Sorties figées dans `data/synthesis/20261207T192859Z-f44a6e/run3/`.
+Run lancé le 2026-12-12 selon l'amendement des règles (`docs/J3/J3_regles_evaluation.md`, commit `f698813`), avec le code du commit `c852c51`. Un seul lancement, sans panne technique (attentes de quota Groq normales). Sorties figées dans `data/synthesis/20261207T192859Z-f44a6e/run3/`.
 
 Ce document ne donne que des comptes. Le contenu de la synthèse n'est pas décrit ici, pour ne pas fausser le contrôle 3 (en aveugle).
 

@@ -6,7 +6,7 @@
 
 ## Corrections (synthesis-v5), et seulement elles
 
-Tirées des 5 éléments partiels du contrôle 2 du corpus 2 (`docs/J3_corpus2_controle2.md`) et des rejets de forme du contrôle 3 :
+Tirées des 5 éléments partiels du contrôle 2 du corpus 2 (`docs/J3/J3_corpus2_controle2.md`) et des rejets de forme du contrôle 3 :
 
 1. **Contrôle du code des nuances** (déterministe) : une phrase est rejetée si
    - une affirmation citée contient une atténuation (« may », « can », « could », « might », « potential(ly) », « possible », « close to », « comparable », « approximately », « up to », « suggest ») et que la phrase n'en contient aucune ;
