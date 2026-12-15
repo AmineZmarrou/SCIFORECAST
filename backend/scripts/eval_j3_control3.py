@@ -31,8 +31,16 @@ RELEVES_CORPUS2 = [  # docs/J3_controle3_releves_corpus2.md (échantillon graine
     ("nuance", "W3016560828#02", "W4389990166#02"),
     ("nuance", "W3106378891#01", "W4389990166#02"),
 ]
+RELEVES_CORPUS3 = [  # docs/J3_controle3_releves_corpus3.md (échantillon graine 97, GNN et médicaments)
+    ("accord", "W4391335127#04", "W4413224864#04"),
+    ("accord", "W4388042006#04", "W4406017182#03"),
+    ("accord", "W3188579603#02", "W4379538713#02"),
+    ("nuance", "W4379538713#02", "W4388042006#04"),
+]
 run = sys.argv[1] if len(sys.argv) > 1 else "run3"
 session = PILOT_SESSION_ID
+if run == "corpus3":
+    RELEVES, session, run = RELEVES_CORPUS3, "20261214T104545Z-706fe8", "run1"
 if run == "run4":
     RELEVES = RELEVES_RUN4
 elif run == "corpus2":
