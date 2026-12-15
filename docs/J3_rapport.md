@@ -1,6 +1,6 @@
 # J3 : rapport (synthèse multi-articles)
 
-État au 2026-12-14. **T03 n'est atteint sur aucun des deux corpus.** Pilote (XAI) : clos après le run 4, l'amendement (2) interdit un run 5. Second corpus (federated learning) : un run évalué, contrôle 2 fait par une personne sans IA : 15/20, seuil 18. Les contrôles sont rapportés séparément (`docs/J3_regles_evaluation.md`, `docs/J3_regles_corpus2.md`).
+État au 2026-12-15. **J3 est clos : T03 n'est atteint sur aucun des trois corpus.** Le troisième corpus était le dernier essai prévu (`docs/J3_regles_corpus3.md`) ; aucune autre version ni autre corpus ne sera évalué. Les contrôles sont rapportés séparément.
 
 ## Runs
 
@@ -77,6 +77,33 @@ Règles écrites avant le run : `docs/J3_regles_corpus2.md`. Code de synthèse i
 2. Relations presque absentes : le filtre de fidélité en rejette la plupart ; sur ce corpus, 3 rejets sur 9 viennent d'erreurs de forme du rédacteur (texte de l'affirmation à la place de son identifiant).
 
 La fidélité mesurée sans IA (75 %) est proche de celle du pilote au run 4 (80 %, relecture par IA). Les phrases simples, les lacunes et les apports d'articles sont fidèles ; les relations ne le sont pas (0/2).
+## Troisième corpus (dernier essai) : GNN et découverte de médicaments (2026-12-15)
+
+Règles écrites avant le code : `docs/J3_regles_corpus3.md`. Code : synthesis-v5 (contrôle des nuances par le code, nouvelle demande des relations mal formées). Session `20261214T104545Z-706fe8`, 30 fiches (non auditées). Trois lancements arrêtés pour panne technique sans sortie (élément mal formé du LLM, quota Groq), puis un lancement complet.
+
+| Condition de T03 | Résultat |
+|---|---|
+| Au moins 20 articles cités | **oui : 23 sur 26** |
+| Chaque thème cite ses sources | **oui** (code) |
+| Contrôle 2 : au moins 18/20 OUI | **non : 17/20** (2 PARTIEL, 1 NON), fait par le relecteur lui-même |
+
+- Contrôle 1 : non applicable.
+- Contrôle 3 : 0 relation retrouvée sur 4 ; relevés produits avec une IA puis validés par le relecteur : indicatif (`docs/J3_corpus3_run1.md`).
+- Détail du contrôle 2 : `docs/J3_corpus3_controle2.md`.
+- **La synthèse ne garde aucun point partagé ni aucune relation** : elle ne signale ni accord ni divergence entre articles.
+
+## Bilan des trois corpus
+
+| Corpus | Version | Articles cités | Fidélité (contrôle 2) | Relecture | Relations gardées |
+|---|---|---|---|---|---|
+| XAI (pilote), run 4 | v4 | 20/20 | 16/20 | IA | 0 |
+| Federated learning | v4 | 20/27 | 15/20 | humaine | 2 |
+| GNN et médicaments | v5 | 23/26 | **17/20** | humaine | 0 |
+
+Ce que l'on sait :
+1. La couverture est résolue depuis le run 4 (au moins 20 articles cités sur chaque corpus).
+2. La fidélité progresse avec les corrections (15 puis 17 sur 20 en relecture humaine) mais reste sous le seuil de 18. Les erreurs restantes ajoutent ou retirent une précision (métrique, attribution, portée d'une lacune) ; aucun corpus n'a plus d'un NON.
+3. **Le principal défaut non résolu est la détection des divergences** : chaque renforcement de la fidélité a supprimé les relations entre articles. T03 demande aussi que les contradictions connues soient signalées ; aucune version n'y parvient de façon fiable.
 ## Pistes pour une version future (hors J3)
 
 Ces pistes ne seront pas essayées sur ce jeu de test, qui a déjà servi à quatre séries de corrections. Il faudra un nouveau corpus ou un nouveau jeu de test.

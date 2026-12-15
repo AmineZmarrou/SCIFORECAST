@@ -40,6 +40,8 @@ VALIDATION = {
     "synthesis-v4": ("non validée : T03 non atteint. Pilote, run 4 : 20/20 articles cités, fidélité 16/20 (relecture "
                      "par IA), aucune divergence conservée. Second corpus (federated learning) : 20/27 articles cités, "
                      "fidélité 15/20 pour un seuil de 18 (relecture humaine sans IA)"),
+    "synthesis-v5": ("non validée : T03 non atteint (dernier essai, GNN et médicaments : 23/26 articles cités, "
+                     "fidélité 17/20 pour un seuil de 18, relecture humaine ; aucun point partagé ni relation conservé)"),
 }
 
 CSS = """
