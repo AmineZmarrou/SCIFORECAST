@@ -518,6 +518,23 @@ def _search(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
+def select_fiches(candidates: list[str], out, limit: int, force: bool = False, reverify: bool = False,
+                  frozen: bool = False) -> list[str]:
+    """Articles à traiter, dans l'ordre des candidats (texte intégral d'abord, puis pertinence).
+    `limit` compte les NOUVELLES fiches : chaque lancement passe aux articles suivants. Les fiches existantes
+    dont la relecture a échoué sont reprises en plus. Session figée (auditée) : aucune nouvelle fiche."""
+    from .analysis.fiche import Fiche
+
+    exists = [pid for pid in candidates if (out / f"{pid}.json").exists()]
+    if force:
+        return candidates[:limit]
+    if reverify or frozen:
+        return exists
+    retry = [pid for pid in exists
+             if Fiche.model_validate_json((out / f"{pid}.json").read_text(encoding="utf-8")).critic_status != "done"]
+    return retry + [pid for pid in candidates if pid not in set(exists)][:limit]
+
+
 def _fiches(args: argparse.Namespace, settings: Settings) -> int:
     from .analysis.fiche import (
         PROMPT_VERSION, Fiche, generate_fiche, recritic, render_markdown, reverify, support_stats,
@@ -539,12 +556,16 @@ def _fiches(args: argparse.Namespace, settings: Settings) -> int:
     chunks = load_chunks(docs_dir)
     levels = {d.paper_id: d.content_level for d in load_documents(docs_dir)}
     # Priorité aux articles en texte intégral, puis par rang de pertinence.
-    todo = sorted((pid for pid in chunks if pid in papers),
-                  key=lambda pid: (levels.get(pid) != "full_text", papers[pid].rank))[: args.limit]
+    candidates = sorted((pid for pid in chunks if pid in papers),
+                        key=lambda pid: (levels.get(pid) != "full_text", papers[pid].rank))
 
     # Un dossier par version du prompt : les fiches d'une version auditée ne sont jamais écrasées.
     out = data / "fiches" / args.session / PROMPT_VERSION
     out.mkdir(parents=True, exist_ok=True)
+    # --limit compte les NOUVELLES fiches : un nouveau lancement passe aux articles suivants. Les fiches
+    # existantes sont seulement revues (relecture en échec à relancer, --reverify) ; --force les refait toutes.
+    todo = select_fiches(candidates, out, args.limit, force=args.force, reverify=args.reverify,
+                         frozen=args.session == PILOT_SESSION_ID)
     index = _search_index(settings)
     kept_total = proposed_total = failures = 0
     key = settings.llm_api_key.get_secret_value() if settings.llm_api_key else None
