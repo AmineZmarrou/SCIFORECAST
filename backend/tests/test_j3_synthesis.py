@@ -350,3 +350,92 @@ def test_theme_without_results_is_flagged():
                   generated_at=datetime(2026, 1, 1, tzinfo=timezone.utc))
     by_id = {"W1#01": rec("W1#01", "a", kind="opinion"), "W2#01": rec("W2#01", "b", kind="opinion")}
     assert "aucun résultat rapporté" in render_markdown(s, by_id)
+
+
+# --- limite de tokens par requête (HTTP 413 du quota gratuit de Groq) -------------------
+
+BIG = [rec(f"W{n}#01", f"Claim number {n} about graph neural networks " + "x" * 200) for n in range(1, 121)]
+
+
+def _sent_tokens(body: dict) -> int:
+    return sum(len(m["content"]) for m in body["messages"]) // 3 + body["max_tokens"]
+
+
+def test_split_keeps_every_line_under_budget():
+    from sciforecast.synthesis.fusion import _split
+
+    lines = [f"line {n} " + "y" * (30 + n % 50) for n in range(200)]
+    parts = _split(lines, 1000)
+    assert [ln for p in parts for ln in p] == lines and len(parts) > 1
+    assert all(sum(len(ln) // 3 + 1 for ln in p) <= 1000 for p in parts)
+    assert _split(lines[:3], 1000) == [lines[:3]]
+
+
+def test_large_corpus_themes_are_proposed_by_part_then_merged():
+    from sciforecast.synthesis.fusion import REQUEST_TOKEN_BUDGET, propose_themes
+
+    calls = []
+    part = {"themes": [{"id": "T1", "label": "Molecular graphs", "definition": "d"}]}
+    merged = {"themes": [{"id": "T1", "label": "Molecular graphs", "definition": "d"},
+                         {"id": "T2", "label": "Benchmarks", "definition": "d"}]}
+
+    def handler(req):
+        body = json.loads(req.content)
+        calls.append(("w", body))
+        out = merged if "Candidate themes" in body["messages"][1]["content"] else part
+        return httpx.Response(200, json={"model": "w", "usage": {"total_tokens": 3},
+                                         "choices": [{"message": {"content": json.dumps(out)}}]})
+
+    w = LLMClient("https://api.groq.com/openai/v1", "w", "K", transport=httpx.MockTransport(handler),
+                  sleep=lambda s: None, max_retries=0)
+    themes, usage = propose_themes(BIG, w)
+    assert [t.label for t in themes] == ["Molecular graphs", "Benchmarks"]
+    assert usage["parts"] == len(calls) - 1 >= 2
+    assert all(_sent_tokens(b) <= REQUEST_TOKEN_BUDGET for _, b in calls)
+    sent = "".join(b["messages"][1]["content"] for _, b in calls[:-1])
+    assert all(c.claim_id in sent for c in BIG)                         # aucune affirmation oubliée
+    assert "P1-T1: Molecular graphs" in calls[-1][1]["messages"][1]["content"]
+
+
+def test_small_corpus_keeps_a_single_themes_request():
+    from sciforecast.synthesis.fusion import propose_themes
+
+    calls = []
+    themes, usage = propose_themes(CLAIMS, llm("w", [{"themes": [{"id": "T1", "label": "L", "definition": "d"}]}],
+                                               calls))
+    assert len(calls) == 1 and "parts" not in usage and [t.theme_id for t in themes] == ["T1"]
+
+
+def test_large_corpus_cross_relations_by_part_and_capped():
+    from sciforecast.synthesis.fusion import MAX_CROSS_RELATIONS, REQUEST_TOKEN_BUDGET, find_cross_relations
+
+    calls = []
+    rels = {"relations": [{"kind": "nuance", "topic": f"t{k}", "side_a": [f"W{k}#01"], "side_b": [f"W{k + 1}#01"],
+                           "explanation": "e", "conditions": "c"} for k in range(1, 7)]}
+    w = llm("w", [rels] * 10, calls)
+    kept, rejected, usage = find_cross_relations(BIG, {}, w)
+    assert usage["parts"] == len(calls) >= 2
+    assert all(_sent_tokens(b) <= REQUEST_TOKEN_BUDGET for _, b in calls)
+    assert len(kept) == MAX_CROSS_RELATIONS
+    assert sum("plafond" in r.reason for r in rejected) == 6 * len(calls) - MAX_CROSS_RELATIONS
+
+
+def test_large_theme_analysis_stays_under_budget():
+    from sciforecast.synthesis.fusion import REQUEST_TOKEN_BUDGET, analyse_theme
+
+    calls = []
+    theme = Theme(theme_id="T1", label="Big", definition="d", claim_ids=[c.claim_id for c in BIG])
+    ts, _ = analyse_theme(theme, {c.claim_id: c for c in BIG},
+                          llm("w", [{"summary": [{"text": "W120 reports x.", "claim_ids": ["W120#01"]},
+                                                 {"text": "W1 reports x.", "claim_ids": ["W1#01"]}]}], calls))
+    assert len(calls) == 1 and _sent_tokens(calls[0][1]) <= REQUEST_TOKEN_BUDGET
+    assert "quote:" not in calls[0][1]["messages"][1]["content"]       # citations retirées d'abord
+    # W120 n'a pas été envoyé : une phrase qui le cite est rejetée
+    assert [s.text for s in ts.summary] == ["W1 reports x."] and ts.n_papers == 120
+
+
+def test_413_cause_is_explained():
+    from sciforecast.api.app import explain_failure
+
+    msg = 'Synthèse interrompue : HTTP 413 : {"error":{"message":"Request too large for model"}}'
+    assert "8 000 tokens" in explain_failure(msg)

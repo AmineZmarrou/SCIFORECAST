@@ -88,6 +88,9 @@ _CAUSES = [  # (motif dans les messages d'erreur, explication affichée dans l'i
      "Groq refuse l'accès depuis ce réseau : coupez le VPN ou le proxy, puis relancez"),
     (re.compile(r"HTTP 401|invalid api key|invalid_api_key", re.I),
      "clé Groq refusée : vérifiez GROQ_API_KEY dans .env"),
+    (re.compile(r"HTTP 413|Request too large", re.I),
+     "demande trop longue pour la limite gratuite de Groq (8 000 tokens par minute) : relancez la synthèse "
+     "après la mise à jour, qui découpe les demandes ; sinon réduisez le nombre de fiches"),
     (re.compile(r"HTTP 429|rate limit|quota", re.I),
      "quota gratuit de Groq atteint : réessayez plus tard"),
     (re.compile(r"Lancez d'abord", re.I), "étape précédente manquante : lancez d'abord l'ingestion"),
