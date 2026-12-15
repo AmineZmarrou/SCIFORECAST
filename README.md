@@ -2,12 +2,6 @@
 
 Plateforme de veille scientifique : elle collecte des articles, en tire des fiches citées, les synthétise et prévoit l'évolution d'un sujet, en gardant chaque affirmation reliée à un passage source.
 
-> Cahier des charges : `SciForecast_AI_Cahier_des_charges_v1.pdf` (version 1.0). Projet d'ingénierie Data & IA, 12 semaines.
-> Contrainte retenue : **0 $ de dépense**, uniquement des services gratuits et des logiciels open source.
-> Domaine pilote : l'IA explicable (XAI). Toute autre requête OpenAlex peut être traitée depuis l'interface.
-
-Ce document décrit ce qui est **réellement intégré** dans le code. Les choix du cahier des charges qui n'ont pas été retenus sont listés à part ([section 5](#5-technologies-prévues-mais-non-intégrées)).
-
 ## État du projet (2026-12-15)
 
 | Jalon | Statut |
