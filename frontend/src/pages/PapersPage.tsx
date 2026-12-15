@@ -43,7 +43,7 @@ export default function PapersPage({ sessionId }: { sessionId: string }) {
             {SORTS.map((s) => (
               <button key={s.key} type="button" title={s.hint}
                 className={`px-3 py-1.5 shadow-none ${sort === s.key
-                  ? "bg-white text-slate-900 shadow-sm hover:bg-white" : "bg-transparent text-slate-600 hover:bg-white/60"}`}
+                  ? "bg-white text-ink shadow-sm hover:bg-white" : "bg-transparent text-slate-600 hover:bg-white/60"}`}
                 onClick={() => { setSort(s.key); setOrder(undefined); }}>
                 {s.label}
               </button>
@@ -87,7 +87,7 @@ export default function PapersPage({ sessionId }: { sessionId: string }) {
           )}
           {data && (
             <span className="ml-auto text-sm text-slate-500">
-              <b className="text-slate-800">{data.total}</b> sur {data.session_total} articles ·{" "}
+              <b className="text-ink">{data.total}</b> sur {data.session_total} articles ·{" "}
               {data.with_fiche} avec fiche
             </span>
           )}
@@ -110,7 +110,7 @@ export default function PapersPage({ sessionId }: { sessionId: string }) {
                   <tr key={p.openalex_id} className="transition hover:bg-slate-50">
                     <td className="tabular-nums text-slate-400">{p.rank}</td>
                     <td>
-                      <Link to={p.openalex_id} className="font-medium text-slate-900 hover:text-brand-700">{p.title}</Link>
+                      <Link to={p.openalex_id} className="font-medium text-ink hover:text-brand-700">{p.title}</Link>
                       <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
                         {p.has_fiche ? <Badge tone="good">fiche</Badge> : <Badge>pas de fiche</Badge>}
                         {p.is_retracted && <Badge tone="bad">rétracté</Badge>}

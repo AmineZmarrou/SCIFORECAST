@@ -79,7 +79,7 @@ export default function SearchPage() {
         </fieldset>
         <div className="wide actions">
           {invalid && <span className="warn-text">{invalid}</span>}
-          <button type="submit" disabled={Boolean(invalid) || sending || (job !== null && !DONE.includes(job.status))}>
+          <button type="submit" className="btn-accent" disabled={Boolean(invalid) || sending || (job !== null && !DONE.includes(job.status))}>
             Lancer la collecte
           </button>
         </div>

@@ -1,24 +1,37 @@
 @import "tailwindcss";
 
 /* Thème : police système (aucune police externe : la politique de sécurité n'autorise que la même origine). */
+/* Charte SciForecast AI (règle 60-30-10) :
+   60 % surfaces : blanc #FFFFFF et blanc cassé #F7F9F8 ;
+   30 % structure : vert émeraude profond #114F3E (brand-700) et anthracite #1C2E29 (ink) ;
+   10 % accents : or ambré #D38B2E (accent-500), réservé aux actions principales et aux prévisions.
+   Contraste WCAG : texte blanc sur l'émeraude ; sur l'ambre, texte anthracite (jamais blanc). */
 @theme {
   --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
-  --color-brand-50: oklch(0.97 0.02 265);
-  --color-brand-100: oklch(0.93 0.04 265);
-  --color-brand-500: oklch(0.58 0.2 265);
-  --color-brand-600: oklch(0.51 0.21 265);
-  --color-brand-700: oklch(0.44 0.19 265);
+  --color-surface: #f7f9f8;
+  --color-ink: #1c2e29;
+  --color-brand-50: #eef6f2;
+  --color-brand-100: #d6eadf;
+  --color-brand-200: #a9d3bd;
+  --color-brand-500: #1f7a5c;
+  --color-brand-600: #17624b;
+  --color-brand-700: #114f3e;
+  --color-brand-800: #0c3b2e;
+  --color-accent-100: #fbefd9;
+  --color-accent-300: #eebb5d;
+  --color-accent-500: #d38b2e;
+  --color-accent-600: #b87521;
 }
 
 @layer base {
-  html { @apply bg-slate-50 text-slate-800 antialiased; }
+  html { @apply bg-surface text-ink antialiased; }
   body { @apply min-h-screen; }
-  a { @apply text-brand-600 hover:text-brand-700; }
+  a { @apply text-brand-600 hover:text-brand-800; }
   code { @apply font-mono text-[0.82em]; }
-  h1 { @apply text-2xl font-semibold tracking-tight text-slate-900; }
-  h2 { @apply mt-8 mb-3 text-lg font-semibold text-slate-900; }
-  h3 { @apply text-base font-semibold text-slate-900; }
+  h1 { @apply text-2xl font-semibold tracking-tight text-ink; }
+  h2 { @apply mt-8 mb-3 text-lg font-semibold text-brand-700; }
+  h3 { @apply text-base font-semibold text-ink; }
   h4 { @apply mt-5 mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500; }
   ul { @apply list-disc space-y-1.5 pl-5; }
   table { @apply w-full text-sm; }
@@ -26,8 +39,8 @@
   td { @apply border-t border-slate-100 px-4 py-3 align-top; }
   input, select { @apply rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm shadow-xs outline-none
     transition focus:border-brand-500 focus:ring-4 focus:ring-brand-100; }
-  button { @apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-brand-600 px-4 py-2
-    text-sm font-medium text-white shadow-sm transition hover:bg-brand-700 disabled:cursor-not-allowed
+  button { @apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-brand-700 px-4 py-2
+    text-sm font-medium text-white shadow-sm transition hover:bg-brand-800 disabled:cursor-not-allowed
     disabled:opacity-40; }
   details summary { @apply cursor-pointer select-none; }
 }
@@ -74,7 +87,11 @@
 
   button.link { @apply bg-transparent p-0 text-brand-600 shadow-none hover:bg-transparent hover:text-brand-700
     hover:underline; }
-  button.ghost { @apply bg-white text-slate-700 ring-1 ring-slate-300 ring-inset hover:bg-slate-50; }
+  button.ghost { @apply bg-white text-brand-700 ring-1 ring-brand-200 ring-inset hover:bg-brand-50; }
+  /* Action principale (10 %) : ambre, texte anthracite pour le contraste. */
+  .btn-accent { @apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-accent-500 px-4 py-2
+    text-sm font-semibold text-ink shadow-sm transition hover:bg-accent-600 hover:text-ink
+    disabled:cursor-not-allowed disabled:opacity-40; }
 
   .tabs { @apply flex gap-1 overflow-x-auto border-b border-slate-200; }
   .tabs a { @apply -mb-px border-b-2 border-transparent px-3 py-2.5 text-sm font-medium whitespace-nowrap

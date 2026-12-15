@@ -72,7 +72,7 @@ export default function PipelinePage({ sessionId, retained }: { sessionId: strin
               ? "border-brand-200 bg-brand-50" : "border-slate-200"}`}>
               <input type="checkbox" className="mt-1" checked={steps.includes(key)}
                 onChange={(e) => setSteps(e.target.checked ? [...steps, key] : steps.filter((s) => s !== key))} />
-              <span><b className="text-slate-800">{label}</b><br /><span className="text-xs text-slate-500">{help}</span></span>
+              <span><b className="text-ink">{label}</b><br /><span className="text-xs text-slate-500">{help}</span></span>
             </label>
           ))}
         </fieldset>
@@ -94,7 +94,7 @@ export default function PipelinePage({ sessionId, retained }: { sessionId: strin
         </label>
         <div className="wide actions">
           {!steps.length && <span className="warn-text text-sm">Choisissez au moins une étape.</span>}
-          <button type="submit" disabled={!steps.length || sending || running}>Lancer</button>
+          <button type="submit" className="btn-accent" disabled={!steps.length || sending || running}>Lancer</button>
         </div>
       </form>
       {error && <ErrorBox error={error} />}

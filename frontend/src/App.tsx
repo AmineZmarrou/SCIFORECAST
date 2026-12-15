@@ -128,7 +128,7 @@ function ReportButtons({ sessionId }: { sessionId: string }) {
   };
   return (
     <span className="report-buttons flex flex-wrap items-center gap-2">
-      <button type="button" onClick={() => run("pdf")} disabled={busy !== ""}>
+      <button type="button" className="btn-accent" onClick={() => run("pdf")} disabled={busy !== ""}>
         {busy === "pdf" ? "Génération du PDF…" : "Rapport PDF"}
       </button>
       <button type="button" className="ghost" onClick={() => run("json")} disabled={busy !== ""}>
@@ -144,15 +144,21 @@ export default function App() {
     <div className="app min-h-screen">
       <header className="sticky top-0 z-10 border-b border-slate-200 bg-white/80 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center gap-8 px-4 py-3 sm:px-6">
-          <NavLink to="/" className="brand flex items-center gap-2 font-semibold text-slate-900 hover:text-slate-900">
-            <span className="grid h-8 w-8 place-items-center rounded-lg bg-brand-600 text-sm font-bold text-white">SF</span>
-            SciForecast AI
+          <NavLink to="/" className="brand flex items-center gap-2.5 hover:opacity-90">
+            <img src="/logo-mark.png" alt="" className="h-10 w-10 rounded-lg" />
+            <span className="leading-tight">
+              <span className="block text-lg font-bold tracking-tight">
+                <span className="text-brand-700">Sci</span><span className="text-ink">Forecast</span>{" "}
+                <span className="text-accent-600">AI</span>
+              </span>
+              <span className="hidden text-[0.7rem] text-slate-500 sm:block">Veille scientifique et prévision de tendances</span>
+            </span>
           </NavLink>
           <nav className="flex gap-1 text-sm">
             {[["/", "Sessions"], ["/search", "Nouvelle recherche"]].map(([to, label]) => (
               <NavLink key={to} to={to} end
                 className={({ isActive }) => `rounded-lg px-3 py-1.5 font-medium ${isActive
-                  ? "bg-brand-50 text-brand-700" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"}`}>
+                  ? "bg-brand-50 text-brand-700" : "text-slate-600 hover:bg-slate-100 hover:text-ink"}`}>
                 {label}
               </NavLink>
             ))}

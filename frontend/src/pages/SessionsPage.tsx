@@ -14,8 +14,7 @@ export default function SessionsPage() {
           <h1>Sessions de recherche</h1>
           <p className="mt-1 text-sm text-slate-500">Chaque session est une collecte OpenAlex et ses traitements.</p>
         </div>
-        <Link to="/search" className="inline-flex items-center rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium
-          text-white shadow-sm hover:bg-brand-700 hover:text-white">+ Nouvelle recherche</Link>
+        <Link to="/search" className="btn-accent">+ Nouvelle recherche</Link>
       </div>
       {!data?.length ? (
         <div className="box">Aucune session. <Link to="/search">Lancer une recherche</Link>.</div>
@@ -29,7 +28,7 @@ export default function SessionsPage() {
               {data.map((s) => (
                 <tr key={s.id} className="transition hover:bg-slate-50">
                   <td>
-                    <Link to={`/sessions/${s.id}/papers`} className="font-medium text-slate-900 hover:text-brand-700">{s.query}</Link>
+                    <Link to={`/sessions/${s.id}/papers`} className="font-medium text-ink hover:text-brand-700">{s.query}</Link>
                     <div className="mt-0.5 font-mono text-xs text-slate-400">{s.id}</div>
                   </td>
                   <td><Badge tone={s.status === "completed" ? "good" : "warn"}>{s.status}</Badge></td>

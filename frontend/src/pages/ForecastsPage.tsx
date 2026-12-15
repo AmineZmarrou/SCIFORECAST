@@ -80,11 +80,11 @@ export default function ForecastsPage({ sessionId }: { sessionId: string }) {
             <XAxis dataKey="year" />
             <YAxis unit=" %" />
             <Tooltip formatter={(v: any) => (Array.isArray(v) ? `${v[0].toFixed(2)} – ${v[1].toFixed(2)} %` : `${Number(v).toFixed(2)} %`)} />
-            <Legend />
-            <Area isAnimationActive={false} connectNulls dataKey="band" name="Intervalle empirique 80 %" fill="#c7d7f5" stroke="none" />
-            <Line isAnimationActive={false} connectNulls dataKey="observed" name="Observé" stroke="#1f4e9c" strokeWidth={2} dot />
+            <Legend formatter={(v) => <span style={{ color: "#1c2e29" }}>{v}</span>} />
+            <Area isAnimationActive={false} connectNulls dataKey="band" name="Intervalle empirique 80 %" fill="#eebb5d" fillOpacity={0.3} stroke="none" />
+            <Line isAnimationActive={false} connectNulls dataKey="observed" name="Observé" stroke="#114f3e" strokeWidth={2} dot />
             <Line isAnimationActive={false} connectNulls dataKey="partial" name="Année incomplète" stroke="#999" strokeDasharray="4 4" dot />
-            <Line isAnimationActive={false} connectNulls dataKey="forecast" name={`Prévision (${d.chosen_model})`} stroke="#d9822b" strokeDasharray="6 3" dot />
+            <Line isAnimationActive={false} connectNulls dataKey="forecast" name={`Prévision (${d.chosen_model})`} stroke="#d38b2e" strokeDasharray="6 3" dot />
             <Line isAnimationActive={false} connectNulls dataKey="baseline" name="Baseline (dernière valeur)" stroke="#777" strokeDasharray="2 2" dot={false} />
           </ComposedChart>
         </ResponsiveContainer>

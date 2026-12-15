@@ -27,7 +27,7 @@ function reasonLabel(reason: string): string {
 function ClaimItem({ c }: { c: Claim }) {
   return (
     <li className="claim list-none rounded-xl border border-slate-100 bg-slate-50/60 p-4">
-      <p className="text-slate-800">
+      <p className="text-ink">
         {c.statement} <KindBadge kind={c.kind} /> {c.repaired_from && <Badge>complété</Badge>}
       </p>
       {c.quotes.map((q, i) => <blockquote key={i}>« {q} »</blockquote>)}
