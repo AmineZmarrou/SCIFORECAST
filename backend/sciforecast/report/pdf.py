@@ -28,7 +28,7 @@ KIND = {"result": "résultat", "opinion": "opinion", "prediction": "prédiction"
 ACCESS = {"full_text": "texte intégral", "abstract_only": "résumé seul", "metadata_only": "métadonnées seules",
           "retrieval_failed": "échec de récupération"}
 
-# Statut des versions, tel qu'établi par les audits humains (docs/J2_rapport.md, docs/J3_*). Mis à jour à la main
+# Statut des versions, tel qu'établi par les audits humains (docs/J2_rapport.md, docs/J3/J3_*). Mis à jour à la main
 # après chaque audit ; une version absente de cette table est « non auditée ».
 VALIDATION = {
     "fiche-v4": "validée par audit humain (T02 : 38/40, 95 %)",

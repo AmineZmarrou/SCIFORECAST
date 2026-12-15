@@ -1,4 +1,4 @@
-"""Contrôle 1 de J3 : cas originaux C1–C3, V1, P1 et couverture, selon docs/J3_regles_evaluation.md.
+"""Contrôle 1 de J3 : cas originaux C1–C3, V1, P1 et couverture, selon docs/J3/J3_regles_evaluation.md.
 
 Usage : python scripts/eval_j3_cases.py [chemin/vers/synthesis.json]
 Les articles de chaque position sont recopiés du jeu de test original (commit a846580), sans modification.

@@ -619,7 +619,7 @@ def _synthesis(args: argparse.Namespace, settings: Settings) -> int:
                        settings.llm_max_retries) as llm, \
              LLMClient(settings.llm_base_url, settings.llm_critic_model, key, settings.llm_timeout_s,
                        settings.llm_max_retries) as critic:
-            # synthesis-v4 : double relecture (Qwen puis le rédacteur), voir docs/J3_regles_evaluation.md
+            # synthesis-v4 : double relecture (Qwen puis le rédacteur), voir docs/J3/J3_regles_evaluation.md
             syn = build_synthesis(args.session, version, claims, duplicates, llm, critic, _profile(args),
                                   second_checker=llm)
     except (LLMError, ValueError) as exc:

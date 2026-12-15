@@ -15,7 +15,7 @@
    - chaque phrase, contre ses affirmations citées : attribution, force (opinion ou résultat mesuré), portée.
    Seuls les éléments jugés valides restent dans la synthèse.
 
-synthesis-v3 ajoute deux passes de couverture (docs/J3_regles_evaluation.md, amendement du 2026-12-12) ;
+synthesis-v3 ajoute deux passes de couverture (docs/J3/J3_regles_evaluation.md, amendement du 2026-12-12) ;
 les prompts et contrôles de synthesis-v2 sont inchangés :
 7. Les affirmations de contenu des articles absents de tous les thèmes repassent une fois par l'affectation.
 8. Pour chaque article encore non cité, au plus 2 phrases « apport de l'article » dans son thème principal,
@@ -26,7 +26,7 @@ possibilités, effets secondaires, rien d'ajouté ; point partagé = même propo
 affirmations citées ; pas de tension construite), relecteur plus strict, explication des relations relue
 comme une phrase, une réécriture des apports rejetés avec le motif du rejet.
 
-Historique : synthesis-v1 (run 1, figé dans docs/J3_baseline_run1.md) ; synthesis-v2 (run 2) ; synthesis-v3 (run 3).
+Historique : synthesis-v1 (run 1, figé dans docs/J3/J3_baseline_run1.md) ; synthesis-v2 (run 2) ; synthesis-v3 (run 3).
 """
 
 import json
@@ -66,7 +66,7 @@ _NEGATION_BEFORE = re.compile(
     r"(?:\s+\w+){0,3}\s*$", re.IGNORECASE)
 
 
-# synthesis-v5 : contrôles déterministes des nuances (docs/J3_regles_corpus3.md, point 1)
+# synthesis-v5 : contrôles déterministes des nuances (docs/J3/J3_regles_corpus3.md, point 1)
 _HEDGE = re.compile(r"\b(may|can|could|might|potential(?:ly)?|possibl[ey]|close to|comparable|approximately|"
                     r"up to|suggests?|suggested)\b", re.IGNORECASE)
 _FREQUENCY = re.compile(r"\b(often|usually|generally|always|typically|commonly|widely)\b", re.IGNORECASE)

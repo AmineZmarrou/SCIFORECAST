@@ -1,6 +1,6 @@
 """Contrôle 3 de J3 : relations relevées par le relecteur, retrouvées ou non dans la synthèse.
 
-Règle (docs/J3_regles_evaluation.md) : même paire d'articles ; accord = les deux articles cités ensemble dans
+Règle (docs/J3/J3_regles_evaluation.md) : même paire d'articles ; accord = les deux articles cités ensemble dans
 une phrase conservée (synthèse, point partagé, lacune, apport) ; nuance/contradiction = une relation conservée
 avec un article de chaque côté. On rapporte aussi le niveau affirmation (mêmes identifiants).
 Usage : python scripts/eval_j3_control3.py [run=run3]
@@ -17,21 +17,21 @@ RELEVES = [
     ("nuance", "W3123487819#02", "W4399433746#02"),
     ("nuance", "W4399433746#02", "W3036453007#01"),
 ]
-RELEVES_RUN4 = [  # docs/J3_controle3_releves_run4.md (échantillon graine 67)
+RELEVES_RUN4 = [  # docs/J3/J3_controle3_releves_run4.md (échantillon graine 67)
     ("accord", "W2995523160#03", "W3123487819#04"),
     ("accord", "W3036453007#09", "W3123487819#04"),
     ("nuance", "W4379382625#11", "W4385059984#07"),
     ("nuance", "W4379382625#09", "W4400135851#06"),
     ("nuance", "W4220941667#03", "W4399433746#05"),
 ]
-RELEVES_CORPUS2 = [  # docs/J3_controle3_releves_corpus2.md (échantillon graine 83, session federated learning)
+RELEVES_CORPUS2 = [  # docs/J3/J3_controle3_releves_corpus2.md (échantillon graine 83, session federated learning)
     ("accord", "W2978648093#05", "W4389990166#02"),
     ("accord", "W3111919937#08", "W3140753276#06"),
     ("nuance", "W2978648093#05", "W3016632787#03"),
     ("nuance", "W3016560828#02", "W4389990166#02"),
     ("nuance", "W3106378891#01", "W4389990166#02"),
 ]
-RELEVES_CORPUS3 = [  # docs/J3_controle3_releves_corpus3.md (échantillon graine 97, GNN et médicaments)
+RELEVES_CORPUS3 = [  # docs/J3/J3_controle3_releves_corpus3.md (échantillon graine 97, GNN et médicaments)
     ("accord", "W4391335127#04", "W4413224864#04"),
     ("accord", "W4388042006#04", "W4406017182#03"),
     ("accord", "W3188579603#02", "W4379538713#02"),

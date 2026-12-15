@@ -1,5 +1,5 @@
 """Mesure de développement (non probante) : le relecteur de synthesis-v4 sur les 20 éléments du contrôle 2 du
-run 3, comparé aux verdicts reçus (docs/J3_controle2_run3.md). Ces éléments ont inspiré les corrections : le
+run 3, comparé aux verdicts reçus (docs/J3/J3_controle2_run3.md). Ces éléments ont inspiré les corrections : le
 résultat vérifie le code, il ne valide rien. Même tirage que make_fidelity_grid.py (run3, graine 59).
 """
 import json

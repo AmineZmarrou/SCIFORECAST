@@ -1,7 +1,7 @@
 """Contrôle 2 de J3 : grille de fidélité (sortie vers sources), verdicts du relecteur masqués.
 
 Usage : python scripts/make_fidelity_grid.py [run=run2] [graine=53] [taille=20] [session=pilote] [fiches=référence] [échantillon aveugle]
-Règle (docs/J3_regles_evaluation.md) : 20 éléments tirés au hasard parmi les éléments conservés (phrases de
+Règle (docs/J3/J3_regles_evaluation.md) : 20 éléments tirés au hasard parmi les éléments conservés (phrases de
 synthèse, points partagés, lacunes, relations) ; points partagés et relations tous deux représentés.
 Sortie : data/audit/J3_fidelite_<run>.md (hors Git : extraits d'articles).
 """
