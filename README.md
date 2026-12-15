@@ -56,6 +56,37 @@ Toutes les données de travail sont des fichiers JSON dans data/ (monté dans le
 
 Règles communes : chaque service ne reçoit que les clés et volumes dont il a besoin ; jeton interne entre services ; disjoncteur maison (3 échecs, pause de 30 s) ; aucun port interne publié. Un seul traitement à la fois, garanti par un verrou PostgreSQL même avec deux orchestrateurs. Détails et test de haute disponibilité : [docs/architecture_microservices.md](docs/architecture_microservices.md).
 
+### Microservices
+
+Les 6 services métier et les 2 orchestrateurs utilisent la même image Python (`sciforecast-backend:local`, construite depuis `python:3.12.16-slim`). Chaque service est une application FastAPI lancée par Uvicorn. Son code est dans `backend/sciforecast/services/` et appelle les modules métier sans les modifier.
+
+| Microservice | Port interne | Routes | Étape | Clés et données accessibles |
+|---|---|---|---|---|
+| `collection` | 8092 | `POST /collect` | Collecte | clé OpenAlex, PostgreSQL ; écrit `data/corpus` et le cache ; lit l'annulation dans `api_jobs` |
+| `rag` | 8093 | `POST /ingest/{session}`, `POST /search`, `POST /embed` | 1. Ingestion | Qdrant, clé OpenAlex (liens PDF) ; seul service à charger les modèles d'embeddings (~370 Mo) |
+| `analysis` | 8094 | `POST /fiches/{session}` | 2. Fiches | clé Groq ; appelle `rag` pour la recherche ; écrit `data/fiches` |
+| `synthesis` | 8095 | `POST /synthesis/{session}` | 3. Synthèse | clé Groq ; appelle `rag` pour les embeddings ; écrit `data/synthesis` |
+| `forecast` | 8091 | `POST /trends/{session}` | 4. Tendances | clé OpenAlex ; lit le corpus, écrit `data/trends` |
+| `report` | 8090 | `GET /reports/{session}.pdf` | Rapport | `data/` en lecture seule, aucune clé externe |
+
+Chaque service expose aussi `GET /health`, public, utilisé par Docker pour l'état « healthy ». Ses autres routes exigent l'en-tête `X-Internal-Token` (`SCIFORECAST_INTERNAL_TOKEN`), comparé à temps constant.
+
+Services d'infrastructure :
+
+| Service | Image | Port sur la machine (127.0.0.1) | Rôle |
+|---|---|---|---|
+| `web` | nginx 1.27 (build Node 22) | 8078 | interface React ; relaie `/api` vers Traefik |
+| `traefik` | traefik v3.4 | 8079 (tableau de bord) | passerelle, tourniquet entre `api` et `api2`, contrôle de santé |
+| `api`, `api2` | `sciforecast-backend:local` | 8077 (`api`) | orchestrateurs : jeton utilisateur, sessions, enchaînement des étapes ; aucune clé externe |
+| `postgres` | postgres:16-alpine | 5432 | sessions, articles, état des traitements et verrou partagé |
+| `qdrant` | qdrant/qdrant:v1.20.0 | 6333 | index vectoriel hybride |
+
+Fonctionnement entre services :
+- **Appels** : l'orchestrateur appelle les services en HTTP avec `httpx.AsyncClient`, par leur nom dans le réseau Docker (par exemple `http://rag:8093`).
+- **Disjoncteur** (`services/common.py`) : 3 échecs consécutifs (erreur réseau, délai dépassé ou réponse 5xx) l'ouvrent. Il refuse ensuite les appels pendant 30 s, puis laisse passer un seul appel d'essai. L'orchestrateur répond alors 503 avec la cause.
+- **Repli monolithique** : si l'adresse d'un service n'est pas configurée (`SCIFORECAST_<SERVICE>_URL`), l'orchestrateur appelle le module Python directement. C'est le cas des tests et de la ligne de commande.
+- **Limite** : deux orchestrateurs n'accélèrent ni les fiches ni la synthèse, car la limite est le quota gratuit de Groq.
+
 ## 2. Le parcours d'une session
 
 L'utilisateur saisit une requête dans « Nouvelle recherche » : c'est la **collecte**. Ensuite, l'onglet « Traitements » enchaîne les **4 étapes** ci-dessous, puis le **rapport PDF** assemble le tout.
@@ -159,27 +190,9 @@ Ils ont servi aux jalons J4 et J5 sur le pilote XAI et ne sont pas dans l'interf
 | Infrastructure | Docker Compose (12 services), Traefik v3.4, nginx 1.27 |
 | Tests, qualité | pytest (292 tests, sans réseau), Playwright avec Chrome (test de l'interface), GitHub Actions |
 
-## 5. Technologies prévues mais non intégrées
 
-Le cahier des charges proposait ces outils. Ils n'ont pas été retenus, pour la raison indiquée :
 
-| Prévu | Situation |
-|---|---|
-| **pandas, scikit-learn** | Non utilisés. Les séries font une dizaine de points et les affirmations quelques centaines : NumPy suffit pour les calculs, le regroupement et les modèles. |
-| statsmodels, Prophet | Non utilisés : les 4 modèles de prévision sont écrits avec NumPy, ce qui garde le backtesting entièrement maîtrisé. |
-| BERTopic, HDBSCAN | Non utilisés : thèmes proposés par le LLM ; regroupement hiérarchique en NumPy pour les doublons et l'exploration. |
-| LangChain, LangGraph | Non utilisés : enchaînement déterministe des étapes dans l'orchestrateur, prompts et contrôles écrits à la main. |
-| Sentence Transformers | Remplacé par fastembed (même modèle BGE, sans PyTorch, plus léger en mémoire). |
-| spaCy, Docling | Non utilisés : extraction par PyMuPDF et heuristiques de sections. |
-| Neo4j, GraphRAG, NetworkX | Non utilisés : les réseaux de citations sont calculés en Python standard. |
-| Plotly | Remplacé par Recharts dans l'interface. |
-| Next.js, Streamlit | Remplacés par React + Vite (application statique servie par nginx). |
-| Celery, Redis | Non utilisés : traitements en tâche de fond dans l'orchestrateur, état et verrou dans PostgreSQL. |
-| Langfuse | Non utilisé : la consommation de tokens est enregistrée dans chaque synthèse et fiche. |
-| Semantic Scholar, arXiv, Europe PMC, Unpaywall | Non connectés : seul OpenAlex sert à la collecte ; Crossref et doi.org servent seulement à la vérification. |
-| RAG multimodal (figures, tableaux) | Non fait : seul le texte est extrait. |
-
-## 6. Démarrage rapide (Docker)
+## 5. Démarrage rapide (Docker)
 
 Prérequis : Docker Desktop lancé, et un fichier `.env` créé à partir de `.env.example` avec :
 - `OPENALEX_API_KEY` et `OPENALEX_MAILTO` (clé gratuite : https://openalex.org/settings/api-key) ;
@@ -244,7 +257,7 @@ powershell backend\scripts\ha_check.ps1                     # haute disponibilit
 
 L'intégration continue (`.github/workflows/ci.yml`) lance les tests du backend, la compilation de l'interface et la construction des images, sans secret.
 
-## 7. Organisation du dépôt
+## 6. Organisation du dépôt
 
 ```
 backend/sciforecast/
@@ -266,7 +279,7 @@ docs/               rapports par jalon ; docs/J3/ : protocole et contrôles de l
 data/               données locales, hors Git
 ```
 
-## 8. Principes appliqués
+## 7. Principes appliqués
 
 - **Traçabilité** : chaque affirmation d'une fiche cite un fragment et une citation exacte vérifiée par le code ; chaque phrase de synthèse cite des affirmations.
 - **Accès légal** : uniquement des PDF ouverts ; un résumé n'est jamais présenté comme un texte intégral.
@@ -274,7 +287,7 @@ data/               données locales, hors Git
 - **Pas de faux consensus** : plusieurs articles qui disent la même chose ne forment pas un consensus, et le code refuse ce vocabulaire.
 - **Sécurité** : textes externes traités comme des données ; clés dans `.env` seulement ; jeton d'API, jeton interne, ports limités à la machine locale.
 
-## 9. Critères de réussite
+## 8. Critères de réussite
 
 | Test | Critère | Résultat |
 |---|---|---|
@@ -285,6 +298,6 @@ data/               données locales, hors Git
 | T05 (F16–F17) | Au moins 3 fenêtres historiques, comparaison à une baseline, erreurs documentées | atteint |
 | T06 (NF01–NF09) | Erreurs API, reprise, sécurité des clés, export, lancement reproductible via Docker | atteint |
 
-## 10. Références
+## 9. Références
 
 OpenAlex https://docs.openalex.org/ · Groq https://console.groq.com/docs · Qdrant https://qdrant.tech/documentation/ · fastembed https://github.com/qdrant/fastembed · PyMuPDF https://pymupdf.readthedocs.io/ · FastAPI https://fastapi.tiangolo.com/ · Crossref https://www.crossref.org/documentation/retrieve-metadata/rest-api/ · Traefik https://doc.traefik.io/traefik/
