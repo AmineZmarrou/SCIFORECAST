@@ -25,7 +25,7 @@ backend/sciforecast/   code Python : api/ (orchestrateur), services/ (7 microser
                        documents, index, analysis, synthesis, trends, verify, report, storage
 backend/tests/         tests (pytest, aucun appel réseau)
 backend/scripts/       outils d'audit, d'évaluation et d'exploitation
-frontend/              interface React (Vite) servie par nginx ; e2e/ : test de l'interface
+frontend/              interface React (Vite, Tailwind CSS 4) servie par nginx ; e2e/ : test de l'interface
 traefik/               passerelle et répartition de charge
 docs/                  rapports par jalon ; docs/J3/ : protocole et contrôles de la synthèse
 data/                  données locales, hors Git (corpus, fiches, audits, index, rapports PDF)

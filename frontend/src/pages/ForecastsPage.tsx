@@ -11,7 +11,7 @@ function KeywordTable({ title, items, ratio }: { title: string; items: KeywordTr
   return (
     <>
       <h4>{title}</h4>
-      <table>
+      <div className="table-wrap"><table>
         <thead><tr><th>Mot-clé</th>{periods.map((p) => <th key={p}>{p}</th>)}<th>Rapport</th></tr></thead>
         <tbody>
           {items.slice(0, 10).map((k) => (
@@ -22,7 +22,7 @@ function KeywordTable({ title, items, ratio }: { title: string; items: KeywordTr
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
     </>
   );
 }
@@ -52,7 +52,7 @@ export default function ForecastsPage({ sessionId }: { sessionId: string }) {
   const breaks = d.series.filter((p) => p.coverage_break).map((p) => p.year);
 
   return (
-    <section>
+    <section className="space-y-4">
       {!d.same_query && (
         <div className="box warn">
           Les tendances affichées sont celles du sujet pilote (<code>{d.trend_query}</code>), pas celles de cette
@@ -90,7 +90,7 @@ export default function ForecastsPage({ sessionId }: { sessionId: string }) {
         </ResponsiveContainer>
       </div>
       <p><strong>Modèle retenu :</strong> {d.chosen_reason}.</p>
-      <table>
+      <div className="table-wrap"><table>
         <thead><tr><th>Modèle</th><th>Erreur relative moyenne</th><th>Prévisions testées</th><th>Bat la baseline</th></tr></thead>
         <tbody>
           {d.scores.map((s) => (
@@ -100,8 +100,8 @@ export default function ForecastsPage({ sessionId }: { sessionId: string }) {
             </tr>
           ))}
         </tbody>
-      </table>
-      <table>
+      </table></div>
+      <div className="table-wrap"><table>
         <thead><tr><th>Année</th><th>Part prévue</th><th>Intervalle 80 %</th></tr></thead>
         <tbody>
           {d.forecast.map((f) => (
@@ -109,7 +109,7 @@ export default function ForecastsPage({ sessionId }: { sessionId: string }) {
               <td>{f.low !== null ? `${pct(f.low)} – ${pct(f.high)}` : "non estimable"}</td></tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       <p className="muted small">L'intervalle repose sur très peu d'erreurs passées : il est indicatif, pas calibré. Aucune probabilité n'est annoncée.</p>
       <ul className="small muted">{d.notes.map((n) => <li key={n}>{n}</li>)}</ul>
       {d.keywords?.keywords && (

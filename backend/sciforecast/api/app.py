@@ -307,16 +307,40 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
 
     # --- résultats ---------------------------------------------------------------
 
+    SORTS = {"rank": lambda p: p.get("rank") or 0, "year": lambda p: p.get("publication_year") or 0,
+             "citations": lambda p: p.get("cited_by_count") or 0}
+
     @app.get("/sessions/{session_id}/papers", dependencies=protected)
-    def papers(session_id: str, access: str | None = None, limit: int = 100, offset: int = 0) -> dict:
-        items = store.papers(session_id)
+    def papers(session_id: str, access: str | None = None, limit: int = 100, offset: int = 0,
+               sort: Literal["rank", "year", "citations"] = "rank", order: Literal["asc", "desc"] | None = None,
+               year_min: int | None = None, year_max: int | None = None, has_fiche: bool | None = None,
+               q: str | None = None) -> dict:
+        """Articles de la session. Tri : pertinence (rang OpenAlex), année ou citations ; ordre par défaut :
+        le plus pertinent, le plus récent, le plus cité d'abord. Filtres : accès, années, fiche, texte du titre."""
+        all_items = store.papers(session_id)
+        with_fiche = store.fiche_ids(session_id)
+        years = [p["publication_year"] for p in all_items if p.get("publication_year")]
+        items = all_items
         if access:
             items = [p for p in items if p["access_status"] == access]
+        if year_min is not None:
+            items = [p for p in items if (p.get("publication_year") or 0) >= year_min]
+        if year_max is not None:
+            items = [p for p in items if (p.get("publication_year") or 0) <= year_max]
+        if has_fiche is not None:
+            items = [p for p in items if (p["openalex_id"] in with_fiche) == has_fiche]
+        if q:
+            needle = q.strip().lower()[:200]
+            items = [p for p in items if needle in (p.get("title") or "").lower()]
+        order = order or ("asc" if sort == "rank" else "desc")
+        items = sorted(items, key=SORTS[sort], reverse=order == "desc")
         limit, offset = max(1, min(limit, 500)), max(0, offset)
         fields = ("rank", "openalex_id", "doi", "title", "publication_year", "authors", "venue", "access_status",
                   "license", "is_retracted", "landing_page_url", "cited_by_count")
-        return {"total": len(items), "offset": offset, "limit": limit,
-                "items": [{k: p.get(k) for k in fields} for p in items[offset:offset + limit]]}
+        return {"total": len(items), "offset": offset, "limit": limit, "session_total": len(all_items),
+                "with_fiche": len(with_fiche), "years": [min(years), max(years)] if years else None,
+                "items": [{**{k: p.get(k) for k in fields}, "has_fiche": p["openalex_id"] in with_fiche}
+                          for p in items[offset:offset + limit]]}
 
     @app.get("/papers/{paper_id}/analysis", dependencies=protected)
     def analysis(paper_id: str, session_id: str | None = None) -> dict:

@@ -78,6 +78,11 @@ class Store:
             return self.fiches_version
         return PROMPT_VERSION
 
+    def fiche_ids(self, session_id: str) -> set[str]:
+        """Articles de la session qui ont une fiche (version utilisée pour la session)."""
+        d = self.data / "fiches" / check_session_id(session_id) / self.fiches_version_for(session_id)
+        return {p.stem for p in d.glob("*.json") if PAPER_RE.match(p.stem)} if d.is_dir() else set()
+
     def fiche(self, session_id: str, paper_id: str) -> dict | None:
         version = self.fiches_version_for(session_id)
         path = self.data / "fiches" / check_session_id(session_id) / version / f"{check_paper_id(paper_id)}.json"

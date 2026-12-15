@@ -16,7 +16,12 @@ export const KIND_LABELS: Record<string, string> = {
 };
 
 export function Loading({ what = "Chargement" }: { what?: string }) {
-  return <p className="muted">{what}…</p>;
+  return (
+    <p className="muted flex items-center gap-2 py-6 text-sm">
+      <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-brand-600" />
+      {what}…
+    </p>
+  );
 }
 
 export function ErrorBox({ error }: { error: ApiError }) {

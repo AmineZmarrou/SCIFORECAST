@@ -42,9 +42,9 @@ export default function SearchPage() {
   }
 
   return (
-    <section>
+    <section className="mt-6 space-y-4">
       <h1>Nouvelle recherche</h1>
-      <p className="muted">
+      <p className="muted text-sm">
         Collecte OpenAlex (F01 à F05) : filtres stricts, dédoublonnage, statut d'accès, provenance. L'analyse des
         textes, les fiches et la synthèse se lancent ensuite depuis l'onglet « Traitements » de la session.
       </p>

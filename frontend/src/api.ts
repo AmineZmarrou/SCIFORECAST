@@ -54,9 +54,16 @@ export type PipelineStep = "ingest" | "fiches" | "synthesis" | "trends";
 export interface Paper {
   rank: number; openalex_id: string; doi: string | null; title: string; publication_year: number;
   authors?: string[]; venue: string | null; access_status: string; license: string | null;
-  is_retracted: boolean; landing_page_url: string | null; cited_by_count: number;
+  is_retracted: boolean; landing_page_url: string | null; cited_by_count: number; has_fiche?: boolean;
 }
-export interface PapersPage { total: number; offset: number; limit: number; items: Paper[] }
+export interface PapersPage {
+  total: number; offset: number; limit: number; items: Paper[];
+  session_total: number; with_fiche: number; years: [number, number] | null;
+}
+export interface PapersQuery {
+  access?: string; limit?: number; offset?: number; sort?: "rank" | "year" | "citations"; order?: "asc" | "desc";
+  year_min?: number; year_max?: number; has_fiche?: boolean; q?: string;
+}
 export interface Claim {
   statement: string; kind: string; chunk_ids: string[]; quotes: string[]; support?: string | null;
   repaired_from?: string | null;
@@ -64,12 +71,13 @@ export interface Claim {
 export interface Fiche {
   title: string; authors: string[]; year: number; doi: string | null; venue: string | null;
   access_status: string; content_level: string; warning: string | null; model: string; prompt_version: string;
-  critic_model: string | null;
+  critic_model: string | null; unsupported?: Rejection[];
   content: {
     objective: Claim | null; method: Claim | null; data_context: Claim | null;
     results: Claim[]; limitations: Claim[]; perspectives: Claim[];
   };
 }
+export interface Rejection { field: string; reason: string; claim: Record<string, unknown> }
 export interface Analysis { session_id: string; status: string; fiches_version: string | null; fiche: Fiche | null }
 export interface Sentence { text: string; claim_ids: string[]; n_papers: number }
 export interface Relation {
@@ -114,7 +122,7 @@ export const api = {
     request<Job>("/research-sessions", { method: "POST", body: JSON.stringify({ filters, max_cost_usd }) }),
   job: (id: string) => request<Job>(`/jobs/${id}`),
   cancelJob: (id: string) => request<Job>(`/jobs/${id}/cancel`, { method: "POST" }),
-  papers: (id: string, params: { access?: string; limit?: number; offset?: number } = {}) => {
+  papers: (id: string, params: PapersQuery = {}) => {
     const q = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => v !== undefined && v !== "" && q.set(k, String(v)));
     return request<PapersPage>(`/sessions/${id}/papers?${q}`);

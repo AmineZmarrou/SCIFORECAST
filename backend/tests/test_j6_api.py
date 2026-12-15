@@ -74,6 +74,27 @@ def test_health_and_read_routes(data):
     assert len(r["bibliography"]) == 2 and r["synthesis"]["version"] == "synthesis-v2"
 
 
+def test_papers_sort_and_filters(data):
+    write(data / "corpus" / SID / "papers.json", [
+        {"openalex_id": "W1", "rank": 1, "title": "Alpha GNN", "access_status": "full_text", "publication_year": 2021,
+         "cited_by_count": 5},
+        {"openalex_id": "W22", "rank": 2, "title": "Beta", "access_status": "abstract_only", "publication_year": 2019,
+         "cited_by_count": 50},
+        {"openalex_id": "W3", "rank": 3, "title": "Gamma GNN", "access_status": "full_text", "publication_year": 2024,
+         "cited_by_count": 1}])
+    c = api(data)
+    ids = lambda **p: [x["openalex_id"] for x in c.get(f"/sessions/{SID}/papers", params=p).json()["items"]]  # noqa: E731
+    assert ids() == ["W1", "W22", "W3"]                                   # pertinence
+    assert ids(sort="citations") == ["W22", "W1", "W3"]                   # plus cité d'abord
+    assert ids(sort="year") == ["W3", "W1", "W22"] and ids(sort="year", order="asc") == ["W22", "W1", "W3"]
+    assert ids(year_min=2020, year_max=2022) == ["W1"]
+    assert ids(has_fiche="true") == ["W1"] and ids(has_fiche="false") == ["W22", "W3"]
+    assert ids(q="gnn", sort="citations") == ["W1", "W3"]
+    r = c.get(f"/sessions/{SID}/papers").json()
+    assert r["years"] == [2019, 2024] and r["with_fiche"] == 1 and r["items"][0]["has_fiche"] is True
+    assert c.get(f"/sessions/{SID}/papers", params={"sort": "titre"}).status_code == 422
+
+
 def test_analysis_prefers_session_with_a_fiche(data):
     newer = "20261208T000000Z-aaaaaa"
     write(data / "corpus" / newer / "session.json", {"id": newer, "filters": {"query": "q"}, "status": "completed",

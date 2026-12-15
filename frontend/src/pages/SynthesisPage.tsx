@@ -64,7 +64,7 @@ export default function SynthesisPage({ sessionId }: { sessionId: string }) {
   const cov = data!.coverage ?? [];
   const cited = cov.filter((r) => r.status === "cité");
   return (
-    <section>
+    <section className="space-y-4">
       <p className="muted small">
         {s.version} · fiches {s.fiches_version} · rédaction {s.writer_model} · validation {s.validator_model} ·{" "}
         {new Date(s.generated_at).toLocaleString("fr-FR")}
@@ -76,7 +76,7 @@ export default function SynthesisPage({ sessionId }: { sessionId: string }) {
         Chaque phrase renvoie aux affirmations des fiches (identifiants <code>article#rang</code>).
       </div>
       {cov.length > 0 && (
-        <details className="box">
+        <details className="box [&_table]:mt-3">
           <summary>Couverture : <strong>{cited.length} articles cités sur {cov.length}</strong></summary>
           <table>
             <thead><tr><th>Article</th><th>Affirmations</th><th>Citées</th><th>Statut</th></tr></thead>
