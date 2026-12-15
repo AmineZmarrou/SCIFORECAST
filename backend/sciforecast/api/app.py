@@ -94,6 +94,7 @@ _CAUSES = [  # (motif dans les messages d'erreur, explication affichée dans l'i
     (re.compile(r"HTTP 429|rate limit|quota", re.I),
      "quota gratuit de Groq atteint : réessayez plus tard"),
     (re.compile(r"Lancez d'abord", re.I), "étape précédente manquante : lancez d'abord l'ingestion"),
+    (re.compile(r"Aucune nouvelle fiche possible[^\n]*", re.I), None),  # message déjà lisible : affiché tel quel
     (re.compile(r"ConnectError|ConnectTimeout|Name or service not known|getaddrinfo", re.I),
      "service externe injoignable : vérifiez la connexion Internet"),
 ]
@@ -103,8 +104,9 @@ def explain_failure(stderr: str) -> str:
     """Cause lisible d'un échec, d'après les messages d'erreur de l'étape (sans secret)."""
     text = _SECRET_RE.sub("***", stderr)
     for pattern, cause in _CAUSES:
-        if pattern.search(text):
-            return cause
+        m = pattern.search(text)
+        if m:
+            return cause or m.group(0)[:400]
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
     return lines[-1][:200] if lines else "voir le journal du serveur"
 

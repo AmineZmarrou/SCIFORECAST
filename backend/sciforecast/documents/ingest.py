@@ -64,7 +64,10 @@ def ingest_session(papers: list[Paper], out_dir: Path, pdf_dir: Path, http: http
     docs_path, chunks_path = out_dir / "documents.jsonl", out_dir / "chunks.jsonl"
     wanted = {p.openalex_id for p in papers}
 
-    done = {} if force else {d.paper_id: d for d in _read_jsonl(docs_path, DocumentRecord) if d.paper_id in wanted}
+    # Les articles ingérés lors d'un lancement précédent restent, même hors de `papers` (limite plus petite) :
+    # leurs fiches en dépendent. `force` ne refait que les articles demandés.
+    done = {d.paper_id: d for d in _read_jsonl(docs_path, DocumentRecord)
+            if not (force and d.paper_id in wanted)}
     # On ne garde que les fragments d'articles terminés : un arrêt en cours d'article est refait proprement.
     kept_chunks = [c for c in _read_jsonl(chunks_path, Chunk) if c.paper_id in done]
     docs_path.write_text("".join(d.model_dump_json() + "\n" for d in done.values()), encoding="utf-8")

@@ -566,6 +566,16 @@ def _fiches(args: argparse.Namespace, settings: Settings) -> int:
     # existantes sont seulement revues (relecture en échec à relancer, --reverify) ; --force les refait toutes.
     todo = select_fiches(candidates, out, args.limit, force=args.force, reverify=args.reverify,
                          frozen=args.session == PILOT_SESSION_ID)
+    if not todo and not args.reverify and args.session != PILOT_SESSION_ID:
+        # Rien à faire : on dit pourquoi au lieu d'annoncer un traitement « terminé » sans fiche.
+        without = [pid for pid in papers if not (out / f"{pid}.json").exists()]
+        no_text = [pid for pid in without if pid in levels and pid not in chunks]
+        not_ingested = [pid for pid in without if pid not in levels]
+        print(f"Aucune nouvelle fiche possible : {len(without)} article(s) de la session sans fiche, dont "
+              f"{len(not_ingested)} non ingéré(s) (relancez l'ingestion avec un nombre d'articles plus grand) et "
+              f"{len(no_text)} sans texte disponible (ni résumé ni texte intégral : aucune fiche possible).",
+              file=sys.stderr)
+        return 3
     index = _search_index(settings)
     kept_total = proposed_total = failures = 0
     key = settings.llm_api_key.get_secret_value() if settings.llm_api_key else None

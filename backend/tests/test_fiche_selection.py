@@ -30,3 +30,10 @@ def test_second_run_moves_to_next_articles(tmp_path, monkeypatch):
     assert select_fiches(C, tmp_path, 2, frozen=True) == ["W1", "W2"]  # session auditée : aucune nouvelle
     assert select_fiches(C, tmp_path, 2, reverify=True) == ["W1", "W2"]
     assert select_fiches(C, tmp_path, 3, force=True) == ["W1", "W2", "W3"]
+
+
+def test_no_new_fiche_reason_is_shown():
+    from sciforecast.api.app import explain_failure
+
+    msg = "Aucune nouvelle fiche possible : 10 article(s) de la session sans fiche, dont 8 non ingéré(s)"
+    assert explain_failure("x\n" + msg + "\n") == msg

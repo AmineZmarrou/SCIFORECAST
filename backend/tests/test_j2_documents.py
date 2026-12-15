@@ -287,3 +287,15 @@ def test_reindexing_paper_replaces_chunks(index):
     index.upsert(abstract_to_chunks("W1", "Second version about LIME.", 1200, 0))
     assert index.count() == 1
     assert "Second" in index.search("LIME", limit=1)[0].chunk.text
+
+
+def test_ingest_with_smaller_limit_keeps_earlier_papers(tmp_path):
+    """Relancer l'ingestion avec moins d'articles ne retire pas ceux déjà ingérés (leurs fiches en dépendent)."""
+    from sciforecast.documents.ingest import load_chunks, load_documents
+
+    idx = CountingIndex()
+    run_ingest(closed_papers(5), tmp_path, idx)
+    stats = run_ingest(closed_papers(2), tmp_path, idx)
+    assert stats["papers"] == 2 and idx.encoded == 5
+    assert [d.paper_id for d in load_documents(tmp_path)] == ["W1", "W2", "W3", "W4", "W5"]
+    assert set(load_chunks(tmp_path)) == {"W1", "W2", "W3", "W4", "W5"}
