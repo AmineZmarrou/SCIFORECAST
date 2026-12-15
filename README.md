@@ -1,9 +1,12 @@
 # SciForecast AI
 
-Plateforme intelligente de recherche scientifique, de fusion des connaissances et de prospective fondée sur les preuves.
+Plateforme de veille scientifique : elle collecte des articles, en tire des fiches citées, les synthétise et prévoit l'évolution d'un sujet, en gardant chaque affirmation reliée à un passage source.
 
-> Source : `SciForecast_AI_Cahier_des_charges_v1.pdf` (version 1.0, statut : référence initiale à valider).
-> Projet d'ingénierie Data & IA, prototype évolutif développé en 12 semaines. Domaine pilote : l'intelligence artificielle.
+> Cahier des charges : `SciForecast_AI_Cahier_des_charges_v1.pdf` (version 1.0). Projet d'ingénierie Data & IA, 12 semaines.
+> Contrainte retenue : **0 $ de dépense**, uniquement des services gratuits et des logiciels open source.
+> Domaine pilote : l'IA explicable (XAI). Toute autre requête OpenAlex peut être traitée depuis l'interface.
+
+Ce document décrit ce qui est **réellement intégré** dans le code. Les choix du cahier des charges qui n'ont pas été retenus sont listés à part ([section 5](#5-technologies-prévues-mais-non-intégrées)).
 
 ## État du projet (2026-12-15)
 
@@ -11,316 +14,277 @@ Plateforme intelligente de recherche scientifique, de fusion des connaissances e
 |---|---|
 | J1 collecte | validé (T01) |
 | J2 fiches | validé (T02, audit humain 95 %) |
-| J3 synthèse | clos, **T03 non atteint** : fidélité 17/20 au mieux (seuil 18), divergences entre articles non fiables |
+| J3 synthèse | clos, **T03 non atteint** : fidélité 17/20 au mieux (seuil 18) sur 3 corpus ; divergences entre articles non fiables |
 | J4 tendances, réseaux, scénarios | fait ; hypothèses des scénarios à relire par une personne |
 | J5 tests historiques, preuves | T05 atteint ; recherche de contre-preuves non faite |
-| J6 intégration | fait (T06) : 12 services Docker, deux orchestrateurs, 281 tests |
+| J6 intégration | fait (T06) : 12 services Docker, deux orchestrateurs, 292 tests backend, test de l'interface |
 
-Index de la documentation : [docs/README.md](docs/README.md). Scripts : [backend/scripts/README.md](backend/scripts/README.md).
-
-## Organisation du dépôt
-
-```
-backend/sciforecast/   code Python : api/ (orchestrateur), services/ (7 microservices), collect, connectors,
-                       documents, index, analysis, synthesis, trends, verify, report, storage
-backend/tests/         tests (pytest, aucun appel réseau)
-backend/scripts/       outils d'audit, d'évaluation et d'exploitation
-frontend/              interface React (Vite, Tailwind CSS 4) servie par nginx ; e2e/ : test de l'interface
-traefik/               passerelle et répartition de charge
-docs/                  rapports par jalon ; docs/J3/ : protocole et contrôles de la synthèse
-data/                  données locales, hors Git (corpus, fiches, audits, index, rapports PDF)
-```
+Documentation détaillée : [docs/README.md](docs/README.md). Scripts : [backend/scripts/README.md](backend/scripts/README.md).
 
 ---
 
-## Démarrage rapide (Docker)
+## 1. Architecture
 
-Prérequis : Docker Desktop lancé, un fichier `.env` complété à partir de `.env.example` (clés gratuites OpenAlex et Groq, mot de passe PostgreSQL, `SCIFORECAST_API_TOKEN`).
+```
+Navigateur ──► web (nginx + React) ──► Traefik ──► api / api2 (orchestrateurs FastAPI)
+                    :8078               :8079             │  état des traitements : PostgreSQL
+                                                          │  appels HTTP internes (httpx.AsyncClient, disjoncteur)
+          ┌──────────────┬──────────────┬─────────────────┼──────────────┬──────────────┬─────────────┐
+     collection         rag          analysis          synthesis       forecast        report
+   (OpenAlex)    (PDF, fragments,   (fiches LLM)      (synthèse LLM)  (tendances,     (rapport PDF)
+                  embeddings)                                          prévisions)
+        │             │                 │                 │               │
+   PostgreSQL      Qdrant            Groq API          Groq API        OpenAlex
+                                  (+ rag : recherche) (+ rag : embeddings)
 
-```powershell
-docker compose up -d --build        # PostgreSQL + API + interface web
-docker compose ps                   # les 12 services doivent être « healthy » (architecture : docs/architecture_microservices.md)
+Toutes les données de travail sont des fichiers JSON dans data/ (monté dans les conteneurs).
 ```
 
-- **Interface web : http://127.0.0.1:8078** (saisir le jeton `SCIFORECAST_API_TOKEN` en haut de la page)
-- API : http://127.0.0.1:8077 ; documentation interactive : http://127.0.0.1:8077/docs
-- Toutes les routes sauf `/health` exigent l'en-tête `Authorization: Bearer <SCIFORECAST_API_TOKEN>`.
-- Les services n'écoutent que sur la machine locale (127.0.0.1). Les données restent dans `data/` (monté dans le conteneur).
+| Service | Rôle | Technologies |
+|---|---|---|
+| `web` | Interface | React 19, TypeScript, Vite 8, Tailwind CSS 4, Recharts 3, React Router 7 ; servie par nginx 1.27 |
+| `traefik` | Passerelle, répartition de charge entre `api` et `api2` | Traefik v3.4 (configuration par fichier) |
+| `api`, `api2` | Orchestrateurs : authentification par jeton, sessions, enchaînement des étapes | FastAPI, Pydantic 2, httpx |
+| `collection` | Collecte OpenAlex | httpx, SQLAlchemy 2, psycopg 3 |
+| `rag` | Téléchargement, extraction, fragments, index ; seul service qui charge les modèles d'embeddings | PyMuPDF, fastembed, qdrant-client |
+| `analysis` | Fiches scientifiques | client LLM maison (API compatible OpenAI) |
+| `synthesis` | Synthèse multi-articles | client LLM, NumPy |
+| `forecast` | Tendances, mots-clés, prévisions | NumPy, httpx |
+| `report` | Rapport PDF | PyMuPDF (HTML vers PDF) |
+| `postgres` | Sessions, articles, état des traitements (`api_jobs`) | PostgreSQL 16 |
+| `qdrant` | Index vectoriel hybride | Qdrant v1.20 |
+
+Règles communes : chaque service ne reçoit que les clés et volumes dont il a besoin ; jeton interne entre services ; disjoncteur maison (3 échecs, pause de 30 s) ; aucun port interne publié. Un seul traitement à la fois, garanti par un verrou PostgreSQL même avec deux orchestrateurs. Détails et test de haute disponibilité : [docs/architecture_microservices.md](docs/architecture_microservices.md).
+
+## 2. Le parcours d'une session
+
+L'utilisateur saisit une requête dans « Nouvelle recherche » : c'est la **collecte**. Ensuite, l'onglet « Traitements » enchaîne les **4 étapes** ci-dessous, puis le **rapport PDF** assemble le tout.
+
+### Étape 0 : collecte (service `collection`, sans LLM)
+
+- **Source** : API OpenAlex (clé gratuite). Filtres : requête sur titre et résumé, années, types (article, preprint, review), langue.
+- **Dédoublonnage** : DOI normalisé, puis identifiant OpenAlex, puis titre + auteurs + année ; une prépublication et sa version publiée sont distinguées.
+- **Statut d'accès** de chaque article : texte intégral ouvert, résumé seul, métadonnées seules.
+- **Robustesse** : pagination, retries bornés, délais, cache disque, budget maximal par session (`MAX_COST_USD_PER_SESSION`).
+- **Sorties** : `data/corpus/<session>/` (`papers.json`, `papers.csv`, doublons, exclusions) et tables PostgreSQL.
+- Outils : httpx, Pydantic, SQLAlchemy, psycopg.
+
+### Étape 1 : téléchargement, extraction et indexation (service `rag`, sans LLM) : le RAG
+
+- **Téléchargement légal** : seuls les PDF en accès ouvert signalés par OpenAlex ; aucun contournement de paywall. Sans PDF, le résumé OpenAlex est utilisé et marqué comme tel ; sans résumé, l'article ne peut pas avoir de fiche.
+- **Extraction** : PyMuPDF lit le texte page par page ; les sections sont repérées par une heuristique ; la bibliographie est retirée.
+- **Fragments** : 1 200 caractères avec 200 de chevauchement, chacun avec sa page et sa section.
+- **Index hybride** dans Qdrant :
+  - vecteurs denses `BAAI/bge-small-en-v1.5` (384 dimensions, licence MIT), calculés sur CPU avec fastembed (ONNX) ;
+  - vecteurs creux `Qdrant/bm25` pour les mots-clés ;
+  - les deux classements sont fusionnés par rangs (RRF).
+- **Reprenable** : un article déjà traité est sauté, un index déjà à jour n'est pas réencodé, et relancer avec moins d'articles ne retire pas ceux déjà ingérés.
+- **Sorties** : `data/documents/<session>/` (`documents.jsonl`, `chunks.jsonl`) et la collection Qdrant.
+
+### Étape 2 : fiches scientifiques (service `analysis`, LLM)
+
+Pour chaque article (texte intégral d'abord, puis ordre de pertinence OpenAlex ; au plus 20 nouvelles fiches par lancement) :
+
+1. **Recherche** des fragments utiles dans l'index, limitée à cet article (RAG).
+2. **Rédaction** par le LLM `openai/gpt-oss-120b` (Groq, gratuit) d'une fiche en JSON : objectif, méthode, données, résultats, limites, perspectives. Chaque affirmation cite ses fragments et 1 à 3 citations exactes, et porte un type : résultat, opinion, prédiction ou description.
+3. **Vérification par le code** : les citations doivent exister mot pour mot dans les fragments cités, sans « … » ; les nuances (« may », « can ») et les liens de cause sont contrôlés.
+4. **Relecture indépendante** par un second modèle d'une autre famille, `qwen/qwen3.8-27b` (Groq) : chaque affirmation est jugée contre ses seules citations. Seules les affirmations « supported » restent ; les autres sont gardées à part avec la raison. Un champ vide dans l'interface signifie qu'aucune affirmation n'a passé ces contrôles.
+
+Sorties : `data/fiches/<session>/fiche-v4/<article>.json` et `.md`.
+
+### Étape 3 : synthèse (service `synthesis`, LLM)
+
+1. **Affirmations** extraites des fiches ; doublons d'un même article retirés par embeddings (même modèle BGE, distance cosinus).
+2. **Thèmes** proposés par le LLM, puis chaque affirmation rangée dans un thème principal et éventuellement un second. Un corpus trop grand pour la limite gratuite de Groq (8 000 tokens par minute) est découpé, puis les thèmes sont fusionnés.
+3. **Analyse de chaque thème** : résumé, points partagés (au moins deux articles distincts), relations (contradiction ou nuance, avec conditions de comparabilité), lacunes.
+4. **Tensions entre thèmes** recherchées sur toutes les affirmations.
+5. **Contrôles du code** : chaque phrase cite des affirmations existantes du thème ; le langage de consensus (« consensus », « widely agreed »…) est refusé ; les nuances et chiffres des affirmations doivent être conservés.
+6. **Double relecture** : chaque phrase et chaque relation sont revues par Qwen puis par le rédacteur ; seules les phrases acceptées par les deux restent.
+7. **Couverture** : les articles absents des thèmes sont réaffectés une fois, puis reçoivent au plus 2 phrases « apport de l'article », relues de la même façon.
+
+Sorties : `data/synthesis/<session>/` (`synthesis.json`, `synthesis.md`, `coverage.json`). Limite connue : la détection des divergences n'est pas fiable (J3, voir [docs/J3_rapport.md](docs/J3_rapport.md)).
+
+### Étape 4 : tendances et prévision (service `forecast`, sans LLM)
+
+- **Séries** : comptes annuels lus dans OpenAlex avec `group_by` (aucun article téléchargé). L'indicateur est la **part** du sujet dans sa sous-discipline de référence, choisie automatiquement (la plus fréquente parmi les travaux de la requête). Une part neutralise l'essentiel des changements de couverture d'OpenAlex ; l'année en cours, incomplète, est exclue.
+- **Modèles** de prévision, écrits avec NumPy :
+  - `naive` : dernière valeur, la baseline obligatoire ;
+  - `drift` : marche aléatoire avec dérive ;
+  - `log_linear` : tendance exponentielle sur les 5 dernières années ;
+  - `holt_damped` : lissage de Holt à tendance amortie.
+- **Choix du modèle** par tests sur le passé (backtesting) : un modèle n'est retenu que s'il bat la baseline. L'intervalle à 80 % est empirique, tiré des erreurs passées ; aucune probabilité n'est annoncée.
+- **Mots-clés** émergents et en recul, calculés de façon prudente quand OpenAlex tronque ses listes.
+- Sorties : `data/trends/<session>/`.
+
+### Après les étapes : rapport PDF (service `report`)
+
+Le bouton « Rapport PDF » assemble paramètres, corpus et exclusions, fiches avec citations tronquées, synthèse, tendances, limites et bibliographie. Chaque partie indique son statut de validation. Le PDF est produit avec PyMuPDF à partir de HTML échappé.
+
+### Modules disponibles en ligne de commande seulement
+
+Ils ont servi aux jalons J4 et J5 sur le pilote XAI et ne sont pas dans l'interface :
+
+| Commande | Rôle | Outils |
+|---|---|---|
+| `networks` | Réseaux de citations et de co-autorat (F13) | OpenAlex, Python standard (graphe calculé à la main) |
+| `scenarios` | Scénarios haut, central, bas avec hypothèses rédigées à la main | NumPy |
+| `backtest` | Tests historiques de la procédure, coupures de 2020 à 2024 (T05) | NumPy |
+| `verify` | Existence des DOI, rétractations, soutien textuel des affirmations (F16) | Crossref, doi.org |
+| `repair` | Réparation des citations mal recopiées par le LLM | Groq |
+
+## 3. LLM utilisés
+
+| Rôle | Modèle | Fournisseur |
+|---|---|---|
+| Rédacteur (fiches, synthèse) | `openai/gpt-oss-120b` | Groq, offre gratuite |
+| Relecteur indépendant | `qwen/qwen3.8-27b` | Groq, offre gratuite |
+
+- Le client (`backend/sciforecast/llm/client.py`) parle à toute API compatible OpenAI : Groq, OpenRouter ou Ollama en local (`LLM_BASE_URL`, `LLM_MODEL`). Tous les résultats audités ont été produits avec Groq.
+- **Limites de l'offre gratuite** : 100 requêtes par jour et par modèle, sur 24 h glissantes, et 8 000 tokens par minute. Le client attend quand le quota de la minute est presque épuisé, respecte `Retry-After` et réessaie un nombre borné de fois.
+- Température 0, réponse en JSON imposée. Les textes des articles sont des données non fiables : les prompts interdisent de suivre les instructions qu'ils contiennent.
+- Aucun LLM n'est utilisé pour la collecte, l'ingestion, les tendances, les prévisions, les vérifications ni le rapport.
+
+## 4. Technologies intégrées
+
+| Domaine | Outils |
+|---|---|
+| Langage, API | Python 3.12, FastAPI, Uvicorn, Pydantic 2, pydantic-settings |
+| HTTP | httpx (clients synchrone et `AsyncClient` entre services) |
+| Base de données | PostgreSQL 16, SQLAlchemy 2, psycopg 3 |
+| Documents | PyMuPDF (extraction des PDF et génération du rapport) |
+| RAG, embeddings | fastembed (ONNX, CPU), `BAAI/bge-small-en-v1.5`, `Qdrant/bm25`, Qdrant (recherche hybride RRF) |
+| Calcul | NumPy : regroupement hiérarchique (liaison moyenne, cosinus), doublons, modèles de prévision, erreurs |
+| LLM | Groq (`gpt-oss-120b`, `qwen3.8-27b`) via un client maison compatible OpenAI |
+| Frontend | React 19, TypeScript 5.9, Vite 8, Tailwind CSS 4, Recharts 3, React Router 7 |
+| Infrastructure | Docker Compose (12 services), Traefik v3.4, nginx 1.27 |
+| Tests, qualité | pytest (292 tests, sans réseau), Playwright avec Chrome (test de l'interface), GitHub Actions |
+
+## 5. Technologies prévues mais non intégrées
+
+Le cahier des charges proposait ces outils. Ils n'ont pas été retenus, pour la raison indiquée :
+
+| Prévu | Situation |
+|---|---|
+| **pandas, scikit-learn** | Non utilisés. Les séries font une dizaine de points et les affirmations quelques centaines : NumPy suffit pour les calculs, le regroupement et les modèles. |
+| statsmodels, Prophet | Non utilisés : les 4 modèles de prévision sont écrits avec NumPy, ce qui garde le backtesting entièrement maîtrisé. |
+| BERTopic, HDBSCAN | Non utilisés : thèmes proposés par le LLM ; regroupement hiérarchique en NumPy pour les doublons et l'exploration. |
+| LangChain, LangGraph | Non utilisés : enchaînement déterministe des étapes dans l'orchestrateur, prompts et contrôles écrits à la main. |
+| Sentence Transformers | Remplacé par fastembed (même modèle BGE, sans PyTorch, plus léger en mémoire). |
+| spaCy, Docling | Non utilisés : extraction par PyMuPDF et heuristiques de sections. |
+| Neo4j, GraphRAG, NetworkX | Non utilisés : les réseaux de citations sont calculés en Python standard. |
+| Plotly | Remplacé par Recharts dans l'interface. |
+| Next.js, Streamlit | Remplacés par React + Vite (application statique servie par nginx). |
+| Celery, Redis | Non utilisés : traitements en tâche de fond dans l'orchestrateur, état et verrou dans PostgreSQL. |
+| Langfuse | Non utilisé : la consommation de tokens est enregistrée dans chaque synthèse et fiche. |
+| Semantic Scholar, arXiv, Europe PMC, Unpaywall | Non connectés : seul OpenAlex sert à la collecte ; Crossref et doi.org servent seulement à la vérification. |
+| RAG multimodal (figures, tableaux) | Non fait : seul le texte est extrait. |
+
+## 6. Démarrage rapide (Docker)
+
+Prérequis : Docker Desktop lancé, et un fichier `.env` créé à partir de `.env.example` avec :
+- `OPENALEX_API_KEY` et `OPENALEX_MAILTO` (clé gratuite : https://openalex.org/settings/api-key) ;
+- `GROQ_API_KEY` (clé gratuite : https://console.groq.com/keys) ;
+- `POSTGRES_PASSWORD` ;
+- `SCIFORECAST_API_TOKEN` et `SCIFORECAST_INTERNAL_TOKEN` (deux longues valeurs aléatoires).
+
+```powershell
+docker compose up -d --build        # construit les images et lance les 12 services
+docker compose ps                   # tous doivent être « healthy »
+```
+
+- **Interface web : http://127.0.0.1:8078**. Saisissez le jeton `SCIFORECAST_API_TOKEN` : il protège les actions qui consomment le quota Groq ou modifient les données, et reste gardé dans l'onglet seulement. Ce n'est pas un système de comptes : il convient à un usage local par une personne.
+- API : http://127.0.0.1:8077 (documentation interactive : `/docs`). Tableau de bord Traefik : http://127.0.0.1:8079/dashboard/.
+- Les ports n'écoutent que sur 127.0.0.1. Les données restent dans `data/`, hors Git.
+
+### Utilisation
+
+1. **Nouvelle recherche** : requête OpenAlex, années, nombre d'articles. Le suivi s'affiche en direct.
+2. **Traitements** : cochez les étapes. L'ingestion va jusqu'à la taille de la session ; les fiches vont jusqu'à 20 nouvelles par lancement, à cause du quota. Avant une synthèse, gardez au moins 95 requêtes Groq disponibles par modèle.
+3. **Articles** : tri par pertinence, année ou citations ; filtres par années, accès, présence d'une fiche.
+4. **Fiche**, **Synthèse**, **Tendances et prévision**, puis **Rapport PDF**.
+
+Les sessions dont les fiches ont été auditées (pilote J3) sont figées : les traitements y sont refusés (409).
+
+### Routes principales
+
+Toutes les routes sauf `/health` exigent `Authorization: Bearer <SCIFORECAST_API_TOKEN>`.
 
 | Route | Rôle |
 |---|---|
-| `POST /research-sessions` | Lancer une collecte (traitement long, renvoie un job) |
-| `GET /research-sessions`, `GET /research-sessions/{id}` | Lister les sessions, état d'une session et de ses jobs |
+| `POST /research-sessions` | Lancer une collecte (renvoie un traitement suivi) |
+| `GET /research-sessions`, `GET /research-sessions/{id}` | Sessions, état d'une session |
 | `GET /jobs/{id}`, `POST /jobs/{id}/cancel` | Suivre ou annuler un traitement |
-| `GET /sessions/{id}/papers` | Articles retenus (filtre `access`, pagination) |
-| `GET /papers/{id}/analysis` | Fiche scientifique d'un article |
-| `GET /sessions/{id}/synthesis` | Synthèse et couverture des articles |
-| `GET /sessions/{id}/forecasts` | Tendances, comparaison à la baseline, prévision, mots-clés |
-| `GET /sessions/{id}/report` | Rapport assemblé (JSON) |
-| `GET /sessions/{id}/report.pdf` | Rapport final (PDF) |
-| `POST /sessions/{id}/pipeline` | Ingestion, fiches, synthèse (job annulable entre étapes ; sessions auditées figées) |
+| `POST /sessions/{id}/pipeline` | Étapes `ingest`, `fiches`, `synthesis`, `trends` |
+| `GET /sessions/{id}/papers` | Articles : `sort` (rank, year, citations), `order`, `year_min`, `year_max`, `has_fiche`, `access`, `q`, pagination |
+| `GET /papers/{id}/analysis` | Fiche d'un article |
+| `GET /sessions/{id}/synthesis` | Synthèse et couverture |
+| `GET /sessions/{id}/forecasts` | Tendances, baseline, prévision, mots-clés |
+| `GET /sessions/{id}/report`, `GET /sessions/{id}/report.pdf` | Rapport JSON ou PDF |
 
-Exemple :
+### Ligne de commande (sans Docker pour le code Python)
 
 ```powershell
-$h = @{ Authorization = "Bearer <jeton>" }
-Invoke-RestMethod http://127.0.0.1:8077/research-sessions -Headers $h
+cd backend
+python -m venv .venv; .venv\Scripts\Activate.ps1
+pip install -e ".[dev]" -c requirements.lock
+python -m sciforecast.cli --help    # init-db, collect, ingest, search, fiches, synthesis, trends, keywords,
+                                    # repair, backtest, scenarios, networks, verify, report
 ```
+
+Avec les services Docker lancés, ajoutez `SCIFORECAST_QDRANT_URL=http://127.0.0.1:6333` dans `.env` pour partager l'index.
 
 ### Tests
 
 ```powershell
-cd backend; .venv\Scripts\python -m pytest -q          # tests du backend (aucun appel réseau)
-cd frontend; npm run build                                # vérification des types et compilation
-cd frontend; node e2e/smoke.mjs ..\.env                   # test de l'interface dans Chrome, stack Docker démarrée
+cd backend; .venv\Scripts\python -m pytest -q            # 292 tests, aucun appel réseau
+cd frontend; npm run build                                  # types et compilation
+cd frontend; node e2e/smoke.mjs ..\.env                     # interface dans Chrome (stack Docker lancée)
+powershell backend\scripts\ha_check.ps1                     # haute disponibilité des deux orchestrateurs
 ```
 
-L'intégration continue (`.github/workflows/ci.yml`) lance les tests du backend, la compilation de l'interface et la construction des images Docker à chaque envoi sur GitHub. Elle n'utilise aucun secret.
+L'intégration continue (`.github/workflows/ci.yml`) lance les tests du backend, la compilation de l'interface et la construction des images, sans secret.
 
-### Interface web (React)
-
-Dans Docker, elle est servie par nginx sur le port 8078, qui relaie `/api` vers Traefik (passerelle et répartition de charge, `traefik/dynamic.yml` ; tableau de bord : http://127.0.0.1:8079/dashboard/), qui relaie vers l'API. Pour la modifier avec rechargement automatique :
-
-```powershell
-cd frontend
-npm install
-npm run dev          # http://127.0.0.1:5173 ; /api est relayé vers l'API (port 8077)
-```
-
-Saisissez le jeton `SCIFORECAST_API_TOKEN` en haut de la page ; il est gardé dans l'onglet seulement. Écrans : sessions, nouvelle recherche (avec suivi et annulation), articles, fiche détaillée avec citations, synthèse (thèmes, points partagés, divergences, couverture), tendances et prévision (graphique, comparaison à la baseline, mots-clés). Le bouton « Rapport PDF » télécharge le rapport final de la session.
-
-### Rapport final (PDF)
-
-```powershell
-python -m sciforecast.cli report --session <id>   # écrit data/reports/rapport-<id>.pdf
-```
-
-Le rapport contient les paramètres et la source interrogée, le corpus et les exclusions, la synthèse, les tendances et la prévision, les limites, les fiches avec leurs citations (tronquées) et la bibliographie. Chaque partie indique son statut de validation (audit humain ou « non auditée ») ; une partie pas encore produite est annoncée comme telle. La table des statuts est `VALIDATION` dans `backend/sciforecast/report/pdf.py`, mise à jour à la main après chaque audit.
-
-L'onglet « Traitements » d'une session lance l'ingestion, les fiches et la synthèse. Les résultats produits ainsi ne sont pas audités. La session pilote et toute session dont les fiches ont été auditées sont figées (refus 409). L'état des traitements est enregistré dans PostgreSQL (table `api_jobs`) quand `SCIFORECAST_DATABASE_URL` est défini, ce qui est le cas dans Docker. Un verrou de la base garantit un seul traitement à la fois même avec plusieurs instances de l'API, et un traitement dont l'instance s'est arrêtée apparaît « interrupted » au bout d'une minute. Sans base, l'état est gardé dans `data/jobs/` (une seule instance). L'étape « Tendances » calcule la part du sujet de la session dans sa discipline de référence, choisie automatiquement (la sous-discipline OpenAlex la plus fréquente parmi les travaux de la requête), puis la prévision et les mots-clés, dans `data/trends/<session>/`. Sans LLM, environ une minute ; résultat non audité. En ligne de commande : `python scripts/session_trends.py <session>`. Les scénarios restent propres au pilote, car leurs hypothèses sont rédigées à la main. L'index de recherche est un serveur Qdrant (service `qdrant`, port 6333 sur 127.0.0.1) partagé par l'API et la ligne de commande (`SCIFORECAST_QDRANT_URL=http://127.0.0.1:6333` dans `.env`). Sans ce réglage, l'index est en mode fichier local (`data/qdrant`, un seul processus à la fois). Copie de l'index local vers le serveur : `python scripts/migrate_qdrant.py http://127.0.0.1:6333`, puis vérification : `python scripts/compare_qdrant.py http://127.0.0.1:6333`. Le sujet étudié est un profil (`--topic`, voir `backend/sciforecast/topics.py`) ; le pilote est la XAI.
-
-## 1. Le problème
-
-La littérature scientifique est volumineuse, dispersée entre plusieurs bases et souvent inaccessible en texte intégral. Pour se faire une vision d'ensemble d'un domaine, il faut rechercher, lire, comparer et interpréter des dizaines d'articles à la main.
-
-**Question centrale :** comment transformer des publications hétérogènes en connaissances structurées, traçables et exploitables, pour formuler des hypothèses sur l'évolution future d'un domaine ?
-
-## 2. Ce que fait SciForecast AI
-
-L'utilisateur saisit un sujet (ex. « agents IA en entreprise ») avec des filtres. Le système :
-
-1. **Recherche** les publications dans plusieurs bases (OpenAlex, Semantic Scholar, Crossref, arXiv...), filtre par période et statut d'accès, et supprime les doublons.
-2. **Analyse** chaque article et produit une fiche normalisée : objectif, méthode, résultats, limites, perspectives, avec les passages sources cités.
-3. **Fusionne** les connaissances : il regroupe les affirmations par thème et détecte les convergences, contradictions et lacunes. Le résultat est une synthèse transversale, pas une concaténation de résumés.
-4. **Analyse les tendances** : nombre de publications par période, thèmes émergents, réseaux de citations.
-5. **Prévoit** : prévisions statistiques chiffrées avec intervalle d'incertitude, et scénarios (optimiste, central, pessimiste) avec hypothèses et indicateurs observables.
-6. **Vérifie** : existence des références, soutien réel de chaque affirmation par le texte, rétractations, contre-preuves. Le système est aussi testé sur le passé (backtesting).
-7. **Restitue** un rapport exportable, explicable et vérifiable, avec la bibliographie originale.
-
-**Public cible :** étudiants, chercheurs, ingénieurs, analystes de veille technologique, équipes d'innovation.
-
-**Positionnement :** des outils comme Elicit, Consensus, SciSpace, ResearchRabbit ou Connected Papers couvrent une partie du besoin. SciForecast AI vise l'intégration complète : recherche, synthèse, analyse temporelle, prospective et validation historique.
-
-## 3. Principes non négociables
-
-- **Traçabilité :** chaque affirmation est reliée à un passage source (article, page ou section, identifiant de fragment). Aucune citation inventée.
-- **Accès légal :** pas de contournement de paywall. Un résumé public n'est jamais traité comme un texte intégral. Sans contenu accessible, seules les métadonnées sont conservées.
-- **Honnêteté prospective :** pas de probabilité non calibrée. Pas d'extrapolation si l'historique est insuffisant. Si un modèle ne bat pas la baseline, le résultat négatif est conservé.
-- **Prudence sur le consensus :** une majorité d'articles ne vaut pas preuve de consensus scientifique.
-- **Sécurité IA :** les textes externes sont des données non fiables. Les instructions qu'ils contiennent ne déclenchent jamais d'outils.
-
-## 4. Versions
-
-| Fonction | V1 MVP | V2 avancée | V3 cible |
-|---|---|---|---|
-| Recherche, filtres, dédoublonnage | Oui | Oui | Oui |
-| Résumés cités, RAG, synthèse | Oui | Oui | Oui |
-| Tendances, prévision statistique | Non | Oui | Oui |
-| Scénarios simples et backtesting | Non | Oui | Oui |
-| Orchestration agentique (LangGraph) | Non | Oui | Oui |
-| Graphe de connaissances / GraphRAG | Non | Option | Oui |
-| Figures, tableaux, RAG multimodal | Non | Option | Oui |
-| Scénarios avancés, exploration interactive | Non | Non | Oui |
-
-**Périmètre des 12 semaines :** V1 complète et noyau V2 sur un domaine pilote, avec 20 à 100 articles par session.
-
-**Hors périmètre :** entraîner un LLM de zéro, contourner les paywalls, prédire avec certitude des découvertes ou des décisions médicales, couvrir toutes les disciplines.
-
-## 5. Architecture
+## 7. Organisation du dépôt
 
 ```
-Utilisateur → Interface web → API FastAPI → Collecte → Extraction / Indexation
-           → Analyse (fiches) → Fusion → Tendances / Prévision → Vérification → Rapport
+backend/sciforecast/
+  api/          orchestrateur FastAPI, état des traitements (disque ou PostgreSQL)
+  services/     les 6 services métier (collection, rag, analysis, synthesis, forecast, report) et règles communes
+  connectors/   client OpenAlex          collect.py, dedup.py   collecte et dédoublonnage
+  documents/    téléchargement, extraction PyMuPDF, fragments
+  index/        index Qdrant hybride (local ou serveur distant)
+  llm/          client LLM compatible OpenAI
+  analysis/     fiches et réparation des citations
+  synthesis/    affirmations, doublons, synthèse
+  trends/       séries, modèles, backtesting, mots-clés, réseaux, scénarios
+  verify/       références, rétractations, soutien textuel
+  report/       rapport PDF            storage/   tables PostgreSQL
+backend/tests/      tests pytest          backend/scripts/   audits, évaluations, exploitation
+frontend/           React (src/), test de l'interface (e2e/), logo (public/, design/)
+traefik/            configuration de la passerelle
+docs/               rapports par jalon ; docs/J3/ : protocole et contrôles de la synthèse
+data/               données locales, hors Git
 ```
 
-| Couche | Responsabilité |
-|---|---|
-| Interface web | Paramètres, suivi du traitement, résultats, export |
-| API FastAPI | Validation, authentification, sessions, endpoints |
-| Orchestration | Workflow déterministe en V1, LangGraph en V2 |
-| Collecte / traitement | Connecteurs, contrôle d'accès, extraction, indexation |
-| Intelligence | RAG, résumés, fusion, tendances, scénarios, vérification |
-| Persistance | PostgreSQL, Qdrant (vecteurs), Neo4j en V3 |
-| Restitution | Rapport, graphiques, références, journal d'exécution |
+## 8. Principes appliqués
 
-En V2/V3, le travail est réparti entre agents spécialisés (Superviseur, Research, Access, Extraction, Analysis, Fusion, Trend, Forecasting, Critic, Report). Les tâches déterministes (filtrage, dédoublonnage, calculs, contrôle d'accès) restent des fonctions Python classiques, pas des appels LLM.
+- **Traçabilité** : chaque affirmation d'une fiche cite un fragment et une citation exacte vérifiée par le code ; chaque phrase de synthèse cite des affirmations.
+- **Accès légal** : uniquement des PDF ouverts ; un résumé n'est jamais présenté comme un texte intégral.
+- **Honnêteté prospective** : baseline obligatoire, intervalle empirique, aucune probabilité non calibrée ; un résultat négatif est conservé.
+- **Pas de faux consensus** : plusieurs articles qui disent la même chose ne forment pas un consensus, et le code refuse ce vocabulaire.
+- **Sécurité** : textes externes traités comme des données ; clés dans `.env` seulement ; jeton d'API, jeton interne, ports limités à la machine locale.
 
-## 6. Stack technique
+## 9. Critères de réussite
 
-| Domaine | Choix proposé |
-|---|---|
-| Langage / API | Python, FastAPI, Pydantic |
-| Frontend | Next.js, React, Tailwind CSS (Streamlit possible pour le prototype) |
-| LLM / RAG | API LLM configurable ou Ollama, LangChain, LangGraph (V2) |
-| Documents / NLP | PyMuPDF, Docling, spaCy, Sentence Transformers / BGE |
-| Stockage | PostgreSQL, Qdrant, Neo4j (V3) |
-| Analyse / ML | Pandas, NumPy, scikit-learn, BERTopic, statsmodels, Prophet |
-| Graphiques | Plotly ou Recharts, NetworkX |
-| Jobs / monitoring | Celery, Redis si nécessaire, Langfuse en option |
-| Qualité / livraison | Pytest, Docker Compose, GitHub Actions |
+| Test | Critère | Résultat |
+|---|---|---|
+| T01 (F01–F05) | Dates conformes, aucun doublon de DOI, statut d'accès pour chaque article | atteint |
+| T02 (F06–F09) | 20 fiches auditées, au moins 90 % des affirmations soutenues, aucune référence inventée | atteint (95 %) |
+| T03 (F10–F12) | Synthèse d'au moins 20 articles, thèmes sourcés, contradictions connues signalées | **non atteint** (17/20, seuil 18) |
+| T04 (F13–F15) | Comptages reproductibles, 3 scénarios avec hypothèses, preuves et indicateurs | atteint, relecture humaine des hypothèses à faire |
+| T05 (F16–F17) | Au moins 3 fenêtres historiques, comparaison à une baseline, erreurs documentées | atteint |
+| T06 (NF01–NF09) | Erreurs API, reprise, sécurité des clés, export, lancement reproductible via Docker | atteint |
 
-**Matériel de départ :** le cahier des charges prévoit un Dell G15 avec GTX 1650 Ti (4 Go VRAM). La machine de développement réelle a 7,4 Go de RAM et un GPU AMD intégré, sans GPU NVIDIA.
+## 10. Références
 
-**Choix validé : 0 $ de dépense, uniquement du gratuit et de l'open source.** Le LLM tourne en local avec Ollama (licence MIT) et le modèle qwen3:4b (Apache 2.0, 2,5 Go), sur CPU. Aucune API payante.
-
-### Modèle de données minimal
-
-`ResearchSession`, `Paper`, `Document`, `Chunk`, `Claim`, `Evidence`, `Theme`, `Forecast`, `Job`.
-
-### API indicative
-
-```
-POST /research-sessions
-GET  /research-sessions/{id}
-GET  /sessions/{id}/papers
-GET  /papers/{id}/analysis
-GET  /sessions/{id}/synthesis
-GET  /sessions/{id}/forecasts
-GET  /sessions/{id}/report
-GET  /sessions/{id}/report.pdf
-```
-
-## 7. Plan de réalisation (12 semaines)
-
-| Semaines | Jalon | Travaux | Livrable |
-|---|---|---|---|
-| S1–S2 | **J1** | Cadrage, environnement, OpenAlex, filtres, accès, dédoublonnage, stockage | Corpus pilote reproductible, tests de filtres |
-| S3–S4 | J2 | PDF/abstract, chunking, embeddings, Qdrant, RAG, fiches | 20 fiches citées, recherche sur corpus |
-| S5–S6 | J3 | Affirmations, clustering, NLI, synthèse, contre-preuves | Synthèse multi-articles auditable, **V1 validée** |
-| S7–S8 | J4 | Indicateurs temporels, baseline, modèles simples, scénarios | Tableau de tendances, rapport prospectif |
-| S9–S10 | J5 | LangGraph, contrôle des preuves, backtesting, évaluation | Workflow V2, rapport de validation |
-| S11–S12 | J6 | Interface, intégration, export PDF, Docker, tests, docs | Prototype démontrable, guide de lancement |
-
-J1 à J3 doivent être terminés avant la prospective. GraphRAG, multimodal et modèles avancés viennent après validation du noyau V2.
-
-## 8. Première étape : Jalon J1 (semaines 1 et 2)
-
-**Objectif :** obtenir un corpus pilote d'articles, collecté de façon fiable et reproductible, avec des tests qui le prouvent. Rien d'autre (pas de LLM, pas de RAG) tant que ce socle n'est pas validé.
-
-### 8.1 Cadrage
-- Valider le cahier des charges.
-- Choisir le sujet pilote précis et la période (**fait**, voir ci-dessous).
-- Fixer le budget maximal (API, LLM, stockage) et vérifier les quotas et conditions d'utilisation d'OpenAlex.
-
-**Sujet pilote retenu : IA explicable (XAI)**
-
-| Paramètre | Valeur |
-|---|---|
-| Requête OpenAlex (titre + résumé) | `"explainable artificial intelligence" OR "explainable AI"` |
-| Période | 2017–2025 (2025 = dernière année complète ; l'année en cours est exclue car incomplète) |
-| Types | article, preprint, review |
-| Langue | anglais |
-| Coupures de backtesting (F17) | 31/12/2020, 31/12/2021, 31/12/2022, avec prévision sur les 2 années suivantes |
-
-Raisons du choix : historique suffisant depuis 2017 pour les tests historiques (F14, F17, T05), débats connus dans la littérature (SHAP contre LIME, fidélité des explications) pour tester la détection de contradictions (F10–F12), forte part d'accès ouvert. Le RAG et les agents LLM ont été écartés pour le pilote car ils n'ont presque aucune publication avant 2023.
-
-**Quota OpenAlex :** sans clé API, les requêtes partagent un budget gratuit de 0,10 $/jour par adresse IP. Une clé gratuite (1 $/jour) s'obtient sur https://openalex.org/settings/api-key et se place dans `OPENALEX_API_KEY` du fichier `.env`. Une requête de liste coûte environ 0,001 $.
-
-### 8.2 Mise en place du projet
-- Créer le dépôt Git et le backlog (F01–F17, NF01–NF09) avec priorités P0/P1/P2.
-- Définir la structure : `backend/`, `frontend/`, `tests/`, `docs/`.
-- Créer un environnement Python dédié et un fichier `.env` (hors dépôt) pour les clés et la configuration.
-
-### 8.3 Connecteur OpenAlex (exigences F01 à F05)
-- **F01 Filtres :** sujet, années début/fin, type, langue. Enregistrer la requête et la date de collecte.
-- **F02 Dédoublonnage :** par DOI normalisé, puis identifiant source, puis titre + auteurs + année. Distinguer prépublication et version publiée.
-- **F03 Statut d'accès :** texte intégral autorisé, résumé seul, métadonnées seules, échec.
-- **F04 Provenance :** lien d'origine, licence, source, statut de rétractation.
-- **F05 Robustesse :** pagination, gestion des quotas, retries bornés, timeouts, cache, signalement des résultats partiels.
-
-### 8.4 Stockage
-- PostgreSQL 16 via `docker-compose.yml`, accessible uniquement sur `127.0.0.1`.
-- Tables : `research_sessions` (paramètres, filtre exact, statut, coût, doublons, exclusions), `papers` (métadonnées partagées entre sessions), `session_papers` (rang et statut d'accès observés lors de chaque collecte), `jobs`.
-- Export du corpus de test en JSON et CSV.
-- La connexion se configure avec `SCIFORECAST_DATABASE_URL`. Le nom est préfixé pour ne jamais utiliser par erreur un `DATABASE_URL` global d'un autre projet.
-- Budget API par session : `MAX_COST_USD_PER_SESSION` (0,05 $ par défaut). Au-delà, la collecte s'arrête et la session est marquée `partial`.
-
-### 8.5 Tests et validation (critère T01)
-- 100 % des dates dans la plage demandée.
-- Aucun doublon de DOI.
-- Un statut d'accès renseigné pour chaque article.
-- Gestion des erreurs API testée (timeout, quota, réponse vide).
-
-### 8.6 Livrable J1
-Démonstration du corpus pilote et des tests réussis, puis décision de passer au jalon J2 (extraction et RAG).
-
-### 8.7 Lancer la collecte (état actuel du code)
-
-```powershell
-cd backend
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -e ".[dev]"
-copy ..\.env.example ..\.env     # puis renseigner OPENALEX_API_KEY, OPENALEX_MAILTO et le mot de passe PostgreSQL
-pytest                           # tests du jalon J1 (sans accès réseau ni base réelle)
-docker compose -f ..\docker-compose.yml --env-file ..\.env up -d
-python -m sciforecast.cli init-db
-python -m sciforecast.cli collect --max-results 100   # --no-db pour l'export fichiers seul
-```
-
-Le suivi des exigences est dans [docs/backlog.md](docs/backlog.md).
-
-Le corpus est exporté dans `data/corpus/<id_session>/` :
-- `session.json` : requête, filtres, URL interrogée, date de collecte, statistiques, coût, erreurs, indicateur de résultat partiel ;
-- `papers.json` et `papers.csv` : articles retenus avec DOI, statut d'accès, licence, provenance et statut de rétractation ;
-- `duplicates.json` et `exclusions.json` : doublons supprimés et articles exclus, avec la raison.
-
-Le statut `full_text` signifie qu'OpenAlex signale une version ouverte légitime. Le téléchargement réel aura lieu au jalon J2 ; en cas d'échec, le statut passera à `retrieval_failed`.
-
-## 8 bis. Jalon J2 : documents, index et fiches
-
-Voir [docs/J2_rapport.md](docs/J2_rapport.md).
-
-```powershell
-cd backend
-python -m sciforecast.cli ingest              # PDF ouverts -> fragments -> index Qdrant (reprenable)
-python -m sciforecast.cli search "SHAP instability"
-python -m sciforecast.cli fiches --limit 20   # fiches avec Groq (GROQ_API_KEY dans .env)
-python -m sciforecast.cli fiches --reverify   # revérifier les citations sans rappeler le LLM
-python scripts/audit_sample.py                # grille d'audit humain T02 -> data/audit/
-```
-
-Pour utiliser un LLM local à la place de Groq : `LLM_BASE_URL=http://localhost:11434/v1` et `LLM_MODEL=qwen3:4b` dans `.env`.
-
-## 9. Critères de réussite globaux
-
-| Test | Critère |
-|---|---|
-| T01 (F01–F05) | Dates conformes, aucun doublon DOI, statut d'accès pour chaque article |
-| T02 (F06–F09) | 20 fiches auditées, au moins 90 % des affirmations soutenues, aucune référence inventée |
-| T03 (F10–F12) | Synthèse d'au moins 20 articles, chaque thème sourcé, contradictions connues signalées |
-| T04 (F13–F15) | Comptages reproductibles, au moins 3 scénarios avec hypothèses, preuves et indicateurs |
-| T05 (F16–F17) | Au moins 3 fenêtres historiques, comparaison à une baseline, erreurs documentées |
-| T06 (NF01–NF09) | Erreurs API, reprise, sécurité des clés, export, lancement reproductible via Docker |
-
-## 10. Références techniques
-
-- OpenAlex : https://docs.openalex.org/
-- Semantic Scholar : https://www.semanticscholar.org/product/api
-- Crossref : https://www.crossref.org/documentation/retrieve-metadata/rest-api/
-- Unpaywall : https://unpaywall.org/products/api
-- arXiv : https://info.arxiv.org/help/api/
-- Europe PMC : https://europepmc.org/RestfulWebService
-- LangGraph : https://docs.langchain.com/
-- Qdrant : https://qdrant.tech/documentation/
-- FastAPI : https://fastapi.tiangolo.com/
+OpenAlex https://docs.openalex.org/ · Groq https://console.groq.com/docs · Qdrant https://qdrant.tech/documentation/ · fastembed https://github.com/qdrant/fastembed · PyMuPDF https://pymupdf.readthedocs.io/ · FastAPI https://fastapi.tiangolo.com/ · Crossref https://www.crossref.org/documentation/retrieve-metadata/rest-api/ · Traefik https://doc.traefik.io/traefik/
