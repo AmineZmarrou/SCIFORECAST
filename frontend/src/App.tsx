@@ -13,11 +13,36 @@ import SearchPage from "./pages/SearchPage";
 import SessionsPage from "./pages/SessionsPage";
 import SynthesisPage from "./pages/SynthesisPage";
 
-function TokenBar() {
-  const health = useApi(() => api.health(), []);
+type Health = ReturnType<typeof useHealth>;
+
+function useHealth() {
+  return useApi(() => api.health(), []);
+}
+
+/** État de l'accès, à droite de la barre de navigation (une fois le jeton saisi). */
+function TokenStatus({ health }: { health: Health }) {
+  if (health.loading || health.error) return null;
+  if (!health.data?.auth_required)
+    return <span className="text-xs text-slate-500">Accès local · API {health.data?.version}</span>;
+  if (!getToken()) return null;
+  return (
+    <span className="tokenbar flex items-center gap-3 text-sm">
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-2.5 py-1 text-xs font-medium
+        text-brand-700 ring-1 ring-brand-100 ring-inset" title="Jeton d'accès enregistré dans cet onglet">
+        <span className="h-1.5 w-1.5 rounded-full bg-brand-500" /> Connecté
+      </span>
+      <button type="button" className="link text-xs"
+              onClick={() => { clearToken(); location.reload(); }}>
+        Changer de jeton
+      </button>
+    </span>
+  );
+}
+
+/** Sous la barre : API injoignable, ou formulaire de saisie du jeton. */
+function TokenBar({ health }: { health: Health }) {
   // Le champ reste vide une fois le jeton enregistré : sinon React l'écrirait dans l'attribut value du HTML.
   const [value, setValue] = useState("");
-  const [saved, setSaved] = useState(Boolean(getToken()));
   if (health.loading) return null;
   if (health.error)
     return (
@@ -25,24 +50,11 @@ function TokenBar() {
         API injoignable sur /api : lancez « docker compose up -d ».
       </div>
     );
-  if (!health.data?.auth_required)
-    return <div className="tokenbar mt-4 text-xs text-slate-500">API {health.data?.version} · accès local sans jeton</div>;
-  if (saved)
-    return (
-      <div className="tokenbar mt-4 flex flex-wrap items-center gap-3 text-sm text-slate-500">
-        <span className="inline-flex items-center gap-2">
-          <span className="h-2 w-2 rounded-full bg-emerald-500" /> Jeton d'accès enregistré dans cet onglet
-        </span>
-        <button type="button" className="link text-sm"
-                onClick={() => { clearToken(); setValue(""); setSaved(false); location.reload(); }}>
-          Changer de jeton
-        </button>
-      </div>
-    );
+  if (!health.data?.auth_required || getToken()) return null;
   return (
     <form
       className="tokenbar mt-4 flex flex-wrap items-end gap-3 rounded-2xl border border-brand-100 bg-brand-50 p-4"
-      onSubmit={(e) => { e.preventDefault(); setToken(value); setSaved(true); location.reload(); }}
+      onSubmit={(e) => { e.preventDefault(); setToken(value); location.reload(); }}
     >
       <label className="flex min-w-64 flex-1 flex-col gap-1.5 text-sm font-medium text-slate-700">
         Jeton d'accès (SCIFORECAST_API_TOKEN, dans le fichier .env)
@@ -140,33 +152,37 @@ function ReportButtons({ sessionId }: { sessionId: string }) {
 }
 
 export default function App() {
+  const health = useHealth();
   return (
     <div className="app min-h-screen">
-      <header className="sticky top-0 z-10 border-b border-slate-200 bg-white/80 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center gap-8 px-4 py-3 sm:px-6">
-          <NavLink to="/" className="brand flex items-center gap-2.5 hover:opacity-90">
-            <img src="/logo-mark.png" alt="" className="h-10 w-10 rounded-lg" />
-            <span className="leading-tight">
+      <header className="sticky top-0 z-10 border-b border-slate-200 bg-white/90 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-4 sm:px-6">
+          <NavLink to="/" className="brand flex shrink-0 items-center gap-2.5 hover:opacity-90">
+            <img src="/logo-mark.png" alt="" width={44} height={44} className="h-11 w-11 object-contain" />
+            <span className="leading-none">
               <span className="block text-lg font-bold tracking-tight">
                 <span className="text-brand-700">Sci</span><span className="text-ink">Forecast</span>{" "}
                 <span className="text-accent-600">AI</span>
               </span>
-              <span className="hidden text-[0.7rem] text-slate-500 sm:block">Veille scientifique et prévision de tendances</span>
+              <span className="mt-1 hidden text-[0.68rem] tracking-wide text-slate-500 md:block">
+                Veille scientifique et prévision de tendances
+              </span>
             </span>
           </NavLink>
-          <nav className="flex gap-1 text-sm">
+          <nav className="flex h-full items-stretch gap-1 text-sm">
             {[["/", "Sessions"], ["/search", "Nouvelle recherche"]].map(([to, label]) => (
               <NavLink key={to} to={to} end
-                className={({ isActive }) => `rounded-lg px-3 py-1.5 font-medium ${isActive
-                  ? "bg-brand-50 text-brand-700" : "text-slate-600 hover:bg-slate-100 hover:text-ink"}`}>
+                className={({ isActive }) => `-mb-px flex items-center border-b-2 px-3 font-medium transition ${isActive
+                  ? "border-brand-700 text-brand-700" : "border-transparent text-slate-600 hover:text-ink"}`}>
                 {label}
               </NavLink>
             ))}
           </nav>
+          <div className="ml-auto hidden sm:block"><TokenStatus health={health} /></div>
         </div>
       </header>
       <div className="mx-auto max-w-6xl px-4 pb-16 sm:px-6">
-        <TokenBar />
+        <TokenBar health={health} />
         <main className="pt-2">
           <Routes>
             <Route path="/" element={<SessionsPage />} />
