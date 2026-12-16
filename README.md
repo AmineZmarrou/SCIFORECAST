@@ -15,6 +15,59 @@ Plateforme de veille scientifique : elle collecte des articles, en tire des fich
 
 Documentation détaillée : [docs/README.md](docs/README.md). Scripts : [backend/scripts/README.md](backend/scripts/README.md).
 
+## Domaines traités
+
+Le projet n'est pas limité à un domaine : toute requête OpenAlex peut être traitée depuis l'interface. OpenAlex couvre toutes les disciplines : sciences physiques et ingénierie, sciences de la vie, santé, sciences sociales et humaines.
+
+Les sujets réellement testés sont tous en informatique et en IA :
+
+| Session | Domaine | Statut |
+|---|---|---|
+| IA explicable (XAI) | informatique, IA | pilote, audité (J2 à J5) |
+| « federated learning » AND privacy | informatique, sécurité des données | corpus 2 de J3, audité |
+| « graph neural network » AND « drug discovery » | IA appliquée à la chimie et à la pharmacie | corpus 3 de J3, audité |
+| « Data & ai », « Computer science » | informatique | essais, non audités |
+
+Limites pour un autre domaine :
+- **Langue** : seuls les articles en anglais sont collectés, et les prompts sont en anglais.
+- **Scénarios** : ils restent propres au pilote XAI, car leurs hypothèses ont été rédigées à la main. Les tendances et les prévisions se calculent pour toute session.
+- **Santé** : le cahier des charges exclut toute aide à la décision médicale.
+- **Validation** : la qualité des fiches et de la synthèse n'a été auditée que sur les trois corpus ci-dessus.
+
+## Sources des articles
+
+**La collecte passe uniquement par OpenAlex.** Le projet n'interroge directement ni ScienceDirect, ni arXiv, ni Semantic Scholar.
+
+OpenAlex ne produit pas de contenu : il importe en continu les notices des articles depuis d'autres sources ([centre d'aide OpenAlex](https://help.openalex.org/data/how-its-built/), [index suivis](https://help.openalex.org/data/indexes/)) :
+
+| Source importée par OpenAlex | Ce qu'elle apporte |
+|---|---|
+| Crossref | DOI et métadonnées de la plupart des éditeurs (Elsevier/ScienceDirect, Springer, IEEE, Wiley…), souvent les références |
+| DataCite | DOI des jeux de données, de Zenodo et d'arXiv |
+| PubMed | biomédecine |
+| arXiv | prépublications |
+| DOAJ | revues en accès ouvert |
+| Dépôts institutionnels et nationaux (HAL, dépôts d'universités…) | souvent la copie gratuite d'un article |
+| Microsoft Academic Graph | socle historique de la base |
+
+OpenAlex regroupe les copies d'un même article : la prépublication arXiv, la version publiée et la copie d'une université deviennent un seul « work » avec plusieurs emplacements.
+
+**OpenAlex importe la notice de l'article, pas l'article lui-même :**
+
+| Ce qu'OpenAlex fournit | Ce qu'il ne fournit pas |
+|---|---|
+| titre, auteurs, revue, année, DOI, type, langue | le texte intégral |
+| le résumé, quand la source le transmet | le PDF (seulement le lien) |
+| références, nombre de citations, mots-clés, sujets | |
+| liens vers les copies et statut d'accès (ouvert ou payant) | |
+
+**Ce que SciForecast AI en fait, pour chaque article :**
+1. Si OpenAlex indique une copie en accès ouvert, le PDF est téléchargé sur ce site (arXiv, PubMed Central, un dépôt, un éditeur en accès ouvert) : fiche en **texte intégral**.
+2. Sinon, le résumé fourni par OpenAlex est utilisé : fiche en **résumé seul**, signalée comme telle.
+3. Sans PDF ouvert ni résumé, l'article reste en **métadonnées seules** et n'a pas de fiche. C'est souvent le cas d'articles payants dont le résumé n'est pas transmis à OpenAlex (par exemple 3 articles Elsevier sur 60 dans la session « graph neural network » AND « drug discovery »).
+
+Aucun paywall n'est contourné. Crossref et doi.org sont aussi contactés, mais seulement pour vérifier les références (commande `verify`), jamais pour ajouter des articles. Les tendances utilisent les comptes de publications d'OpenAlex, sans télécharger d'articles.
+
 ---
 
 ## 1. Architecture
