@@ -50,6 +50,9 @@ export default function ForecastsPage({ sessionId }: { sessionId: string }) {
   for (const f of d.baseline_forecast) rows[f.year] = { ...rows[f.year], baseline: f.value * 100 };
   const chart = Object.values(rows).sort((a, b) => a.year - b.year);
   const breaks = d.series.filter((p) => p.coverage_break).map((p) => p.year);
+  // Effectif de la première période des mots-clés : en dessous de 100 travaux, les parts sont fragiles.
+  const startTotal = d.keywords?.keywords?.periods?.[0]?.total;
+  const smallStart = startTotal !== undefined && startTotal < 100 ? startTotal : null;
 
   return (
     <section className="space-y-4">
@@ -90,7 +93,14 @@ export default function ForecastsPage({ sessionId }: { sessionId: string }) {
         </ResponsiveContainer>
       </div>
       <p><strong>Modèle retenu :</strong> {d.chosen_reason}.</p>
-      <div className="table-wrap"><table>
+      {!d.tested && (
+        <div className="box warn">
+          Aucun test sur le passé n'a été possible : la prévision prolonge la dernière valeur observée.
+          Si la croissance récente continue, elle sous-estime l'évolution ; à lire comme un plancher
+          indicatif, pas comme une tendance.
+        </div>
+      )}
+      {d.scores.length > 0 && <div className="table-wrap"><table>
         <thead><tr><th>Modèle</th><th>Erreur relative moyenne</th><th>Prévisions testées</th><th>Bat la baseline</th></tr></thead>
         <tbody>
           {d.scores.map((s) => (
@@ -100,7 +110,7 @@ export default function ForecastsPage({ sessionId }: { sessionId: string }) {
             </tr>
           ))}
         </tbody>
-      </table></div>
+      </table></div>}
       <div className="table-wrap"><table>
         <thead><tr><th>Année</th><th>Part prévue</th><th>Intervalle 80 %</th></tr></thead>
         <tbody>
@@ -115,6 +125,13 @@ export default function ForecastsPage({ sessionId }: { sessionId: string }) {
       {d.keywords?.keywords && (
         <>
           <h2>Mots-clés</h2>
+          {smallStart !== null && (
+            <div className="box warn">
+              La première période ne compte que {smallStart} travaux : une part de 10 % y représente
+              environ {Math.max(1, Math.round(smallStart / 10))} article(s). Un mot n'est classé « en recul » qu'avec au
+              moins 10 travaux au départ ; les rapports restent à lire avec prudence.
+            </div>
+          )}
           <KeywordTable title="En forte hausse" items={d.keywords.keywords.emerging} ratio="growth" />
           <KeywordTable title="En recul" items={d.keywords.keywords.declining} ratio="decline" />
           <p className="muted small">Mots-clés attribués automatiquement par OpenAlex : un mot « en recul » peut avoir été remplacé par un synonyme.</p>

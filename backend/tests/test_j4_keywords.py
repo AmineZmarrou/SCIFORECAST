@@ -81,3 +81,36 @@ def test_fetch_groups_marks_truncation():
         p = fetch_groups(c, "keywords.id", 2018, 2020)
     assert p.total == 1234 and p.truncated and p.groups[0].key == "k0" and p.floor == 300 - GROUP_LIMIT + 1
     assert p.label == "2018-2020"
+
+
+def test_choice_reason_distinguishes_untested_from_beaten():
+    from sciforecast.trends.models import choice_reason
+
+    assert "bat la baseline" in choice_reason("drift", True, [2018, 2025], [2022, 2023])
+    short = choice_reason("naive", False, [2021, 2025], [])
+    assert "historique trop court" in short and "5 années utilisables (2021-2025)" in short
+    assert "aucun modèle ne bat" not in short
+    assert "aucun modèle ne bat" in choice_reason("naive", False, [2016, 2025], [2020, 2021])
+
+
+def test_small_start_counts_are_not_declines():
+    from sciforecast.trends.keywords import MIN_DECLINE_COUNT, PeriodGroups, GroupCount, compute_trends, declining
+
+    p1 = PeriodGroups(start=2018, end=2020, total=21,
+                      groups=[GroupCount(key="tiny", label="tiny", count=3)], truncated=False)
+    p2 = PeriodGroups(start=2025, end=2025, total=316,
+                      groups=[GroupCount(key="other", label="other", count=200)], truncated=False)
+    ts = compute_trends([p1, p2], 0, 1)
+    assert declining(ts) == [] and MIN_DECLINE_COUNT == 10
+    assert [t.key for t in declining(ts, min_count=1)] == ["tiny"]
+
+
+def test_api_filters_stale_declines():
+    from sciforecast.api.app import _choice_reason, _filter_declining
+
+    kw = {"keywords": {"declining": [{"key": "a", "start_count": 3}, {"key": "b", "start_count": 40}]}}
+    assert [t["key"] for t in _filter_declining(kw)["keywords"]["declining"]] == ["b"]
+    old = {"chosen_model": "naive", "chosen_reason": "aucun modèle ne bat la baseline", "cutoffs": [],
+           "model_years": [2021, 2025]}
+    assert "historique trop court" in _choice_reason(old)
+    assert _choice_reason({"chosen_reason": "r"}) == "r"

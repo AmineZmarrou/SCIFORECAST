@@ -100,6 +100,25 @@ _CAUSES = [  # (motif dans les messages d'erreur, explication affichée dans l'i
 ]
 
 
+def _choice_reason(t: dict) -> str:
+    """Raison du modèle retenu, recalculée pour les fichiers écrits avant la distinction « aucun test possible »."""
+    if "cutoffs" not in t or t["cutoffs"]:
+        return t["chosen_reason"]
+    from ..trends.models import choice_reason
+
+    return choice_reason(t["chosen_model"], False, t.get("model_years"), [])
+
+
+def _filter_declining(kw: dict | None) -> dict | None:
+    """Même seuil que trends.keywords.declining, appliqué aussi aux fichiers calculés avant ce seuil."""
+    from ..trends.keywords import MIN_DECLINE_COUNT
+
+    for part in (kw or {}).values():
+        if isinstance(part, dict) and isinstance(part.get("declining"), list):
+            part["declining"] = [t for t in part["declining"] if (t.get("start_count") or 0) >= MIN_DECLINE_COUNT]
+    return kw
+
+
 def explain_failure(stderr: str) -> str:
     """Cause lisible d'un échec, d'après les messages d'erreur de l'étape (sans secret)."""
     text = _SECRET_RE.sub("***", stderr)
@@ -370,10 +389,11 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
                 "topic_label": profile["domain_fr"], "reference_label": profile["reference_label"],
                 "reference_subfield": profile["reference_subfield"],
                 "inferred_profile": profile["slug"] != "xai",
-                "chosen_model": t["chosen_model"], "chosen_reason": t["chosen_reason"], "scores": t["scores"],
+                "chosen_model": t["chosen_model"], "chosen_reason": _choice_reason(t), "scores": t["scores"],
+                "tested": bool(t.get("cutoffs", True)),
                 "forecast": t["forecast"], "baseline_forecast": t["baseline_forecast"],
                 "series": t["series"]["points"], "notes": t["series"]["notes"],
-                "keywords": store.keywords(session_id)}
+                "keywords": _filter_declining(store.keywords(session_id))}
 
     @app.get("/sessions/{session_id}/report", dependencies=protected)
     def report(session_id: str) -> dict:

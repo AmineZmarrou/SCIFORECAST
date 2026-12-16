@@ -156,3 +156,17 @@ def forecast(years: list[int], values: list[float], model: str, horizon: int,
             low = high = None
         out.append(Forecast(model=model, year=years[-1] + k + 1, value=float(pred[k]), low=low, high=high))
     return out
+
+
+def choice_reason(chosen: str, beats: bool, model_years: list[int] | None, cutoffs: list[int]) -> str:
+    """Raison du modèle retenu. Sans coupure possible, aucun modèle n'a été testé : on le dit, au lieu
+    d'annoncer qu'aucun ne bat la baseline."""
+    if beats:
+        return f"{chosen} bat la baseline ({BASELINE}) sur les tests historiques"
+    if not cutoffs:
+        span = (f"{model_years[1] - model_years[0] + 1} années utilisables ({model_years[0]}-{model_years[1]})"
+                if model_years else "trop peu d'années utilisables")
+        return (f"historique trop court : {span}, il en faut au moins 6 pour tester un modèle sur le passé. "
+                f"Aucun modèle n'a pu être testé : prévision = dernière valeur observée ({BASELINE}), "
+                "sans extrapoler la croissance")
+    return f"aucun modèle ne bat la baseline sur les tests historiques : prévision = baseline ({BASELINE})"

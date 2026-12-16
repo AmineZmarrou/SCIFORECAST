@@ -105,9 +105,10 @@ export interface KeywordTrend { label: string; shares: Record<string, number | n
 export interface ForecastsResponse {
   session_query: string; trend_query: string; same_query: boolean; chosen_model: string; chosen_reason: string;
   topic_label: string; reference_label: string; reference_subfield: string; inferred_profile: boolean;
-  scores: ModelScore[]; forecast: ForecastPoint[]; baseline_forecast: ForecastPoint[]; series: YearPoint[];
+  tested: boolean; scores: ModelScore[]; forecast: ForecastPoint[]; baseline_forecast: ForecastPoint[]; series: YearPoint[];
   notes: string[];
-  keywords: Record<string, { emerging: KeywordTrend[]; declining: KeywordTrend[] }> | null;
+  keywords: Record<string, { emerging: KeywordTrend[]; declining: KeywordTrend[];
+    periods?: { start: number; end: number; total: number }[] }> | null;
 }
 export interface SearchFilters {
   query: string; year_start: number; year_end: number; types: string[]; languages: string[];

@@ -14,7 +14,8 @@ Petits effectifs : un groupe absent au départ n'est dit « nouveau » que si, �
 compter au moins MIN_EXPECTED travaux. Sinon le départ est « trop peu de données » et rien n'est conclu.
 
 Émergent : part multipliée par au moins EMERGING_RATIO, avec au moins MIN_COUNT travaux à l'arrivée.
-En recul : part au moins divisée par EMERGING_RATIO, avec au moins 2 % des travaux au départ.
+En recul : part au moins divisée par EMERGING_RATIO, avec au moins 2 % des travaux ET MIN_DECLINE_COUNT travaux
+au départ (sinon, pour un petit sujet, passer de 3 travaux à 0 serait lu comme un recul).
 Les mots-clés qui reformulent la requête (« explainable AI »…) sont exclus.
 """
 
@@ -27,6 +28,7 @@ from .series import series_filters
 GROUP_LIMIT = 200
 EMERGING_RATIO = 2.0
 MIN_COUNT = 30
+MIN_DECLINE_COUNT = 10  # travaux au départ pour parler de recul (petits sujets : 3 -> 0 n'est que du bruit)
 MIN_EXPECTED = 5
 QUERY_KEYWORDS = set(XAI.excluded_keywords)
 PERIODS = [(2018, 2020), (2021, 2022), (2023, 2024), (2025, 2025)]
@@ -143,8 +145,9 @@ def emerging(trends: list[Trend], ratio: float = EMERGING_RATIO, min_count: int 
     return sorted(keep, key=lambda t: (t.growth is not None, -(t.growth or 0), -(t.end_count or 0)))
 
 
-def declining(trends: list[Trend], ratio: float = EMERGING_RATIO, min_start: float = 0.02) -> list[Trend]:
-    keep = [t for t in trends if t.start_count is not None and t.start_total
+def declining(trends: list[Trend], ratio: float = EMERGING_RATIO, min_start: float = 0.02,
+              min_count: int = MIN_DECLINE_COUNT) -> list[Trend]:
+    keep = [t for t in trends if t.start_count is not None and t.start_count >= min_count and t.start_total
             and t.start_count / t.start_total >= min_start and t.decline is not None and t.decline <= 1 / ratio]
     return sorted(keep, key=lambda t: t.decline)
 

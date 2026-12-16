@@ -677,7 +677,7 @@ def _synthesis(args: argparse.Namespace, settings: Settings) -> int:
 def _trends(args: argparse.Namespace, settings: Settings) -> int:
     from datetime import date
 
-    from .trends.models import BASELINE, backtest, forecast, score
+    from .trends.models import BASELINE, backtest, choice_reason, forecast, score
     from .trends.series import collect_series
 
     today = date.today()
@@ -709,8 +709,7 @@ def _trends(args: argparse.Namespace, settings: Settings) -> int:
         "series": series.model_dump(mode="json"), "model_years": [years_m[0], years_m[-1]], "cutoffs": cutoffs,
         "horizon": args.horizon, "backtests": [r.model_dump() for r in results],
         "scores": [s.model_dump() for s in scores], "chosen_model": chosen,
-        "chosen_reason": (f"{chosen} bat la baseline ({BASELINE})" if best
-                          else f"aucun modèle ne bat la baseline : prévision = baseline ({BASELINE})"),
+        "chosen_reason": choice_reason(chosen, best is not None, [years_m[0], years_m[-1]], cutoffs),
         "forecast": [f.model_dump() for f in fc], "baseline_forecast": [f.model_dump() for f in base_fc],
     }
     (out / "trends.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
