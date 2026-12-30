@@ -253,7 +253,7 @@ def _trends(d: dict) -> str:
     if not t:
         return out + "<p class='status'>Les tendances n'ont pas encore été calculées.</p>" + _networks(d)
     if t.get("_other_query"):
-        out += f"<p class='status'>Attention : tendances calculées pour une autre requête ({e(t['series']['query'])}).</p>"
+        return out + "<p class='status'>Les tendances de cette étude ne sont pas disponibles.</p>" + _networks(d)
     pts = [p for p in t["series"]["points"] if p.get("share") is not None]
     prof = d.get("trend_profile")
     ref = (f"« {e(prof['reference_label'])} » (sous-discipline OpenAlex {e(prof['reference_subfield'])}, la plus "
@@ -375,8 +375,8 @@ def _scenarios_and_limits(d: dict) -> str:
         "Les comptages sont ceux visibles aujourd'hui : la source révise ses données.",
         "Le volume de publications mesure l'activité scientifique, pas l'adoption réelle ni une causalité.",
     ]
-    for t in (d["trends"] or {}).get("series", {}).get("notes", []):
-        limits.append(t)
+    if d["trends"] and not d["trends"].get("_other_query"):
+        limits.extend(d["trends"].get("series", {}).get("notes", []))
     return out + "<h2>6. Limites</h2><ul>" + "".join(f"<li>{e(x)}</li>" for x in limits) + "</ul>"
 
 

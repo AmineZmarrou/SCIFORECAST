@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from qdrant_client import QdrantClient
 
-from sciforecast.api.app import create_app
+from conftest import authenticated_app as create_app
 from sciforecast.config import Settings
 from sciforecast.documents.extract import abstract_to_chunks
 from sciforecast.index.qdrant_index import ChunkIndex

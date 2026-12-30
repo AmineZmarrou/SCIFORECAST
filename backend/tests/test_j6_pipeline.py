@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from sciforecast.api.app import create_app
+from conftest import authenticated_app as create_app
 from sciforecast.config import PILOT_SESSION_ID, Settings
 
 SID = "20261210T101010Z-abcdef"

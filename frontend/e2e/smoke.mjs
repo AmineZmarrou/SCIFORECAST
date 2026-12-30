@@ -78,21 +78,15 @@ if (strict) {
     && r.mae >= 0 && r.in_interval <= r.with_interval && r.with_interval <= r.n), "évaluation historique non vide");
 }
 
-// 1. sans jeton : refus explicite
-if (SID) {
-  await page.goto(`${base}/sessions/${SID}/papers`);
-  await page.click('button:has-text("Rapport PDF")');
-  await page.waitForSelector(".report-buttons .warn-text", { timeout: 15000 });
-  ok((await page.locator(".report-buttons .warn-text").innerText()).includes("jeton"), "PDF refusé sans jeton");
-} else {
-  await page.goto(base);
-  skip("PDF refusé sans jeton (aucune session)");
-}
+// 1. Les pages privées sont protégées dès le premier affichage.
+await page.goto(SID ? `${base}/sessions/${SID}/papers` : base);
+await page.waitForSelector('input[type="email"]');
+ok(await page.locator(".report-buttons").count() === 0, "connexion demandée avant les résultats");
 
-// 2. avec jeton : toutes les pages
-await page.fill('input[type="password"]', token);
-await page.click('button:has-text("Enregistrer")');
-await page.waitForLoadState("networkidle");
+// 2. Le scénario automatisé utilise le jeton API uniquement sur les appels au serveur local.
+await page.route(base + "/api/**", route => route.continue({
+  headers: { ...route.request().headers(), Authorization: "Bearer " + token },
+}));
 const checks = [
   sessions.length ? ["/", "table tbody tr", "sessions"] : ["/", "text=Aucune session", "message « Aucune session »"],
   ["/search", "form.form", "formulaire"],

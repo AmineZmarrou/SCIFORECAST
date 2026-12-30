@@ -2,6 +2,8 @@
 
 Plateforme de veille scientifique : elle collecte des articles, en tire des fiches citées, les synthétise et prévoit l'évolution d'un sujet, en gardant chaque affirmation reliée à un passage source.
 
+[Démarrage avec Docker](#5-démarrage-rapide-docker) · [Cahier des charges](docs/cahier-des-charges.pdf) · [Rapport](docs/rapport.pdf) · [Architecture globale](docs/images/architecture-globale.png)
+
 ## État du projet (2026-12-15)
 
 | Jalon | Statut |
@@ -90,7 +92,7 @@ Toutes les données de travail sont des fichiers JSON dans data/ (monté dans le
 |---|---|---|
 | `web` | Interface | React 19, TypeScript, Vite 8, Tailwind CSS 4, Recharts 3, React Router 7 ; servie par nginx 1.27 |
 | `traefik` | Passerelle, limitation de débit (`rate-limit`), répartition de charge entre `api` et `api2` | Traefik v3.4 (configuration par fichier, `--metrics.prometheus=true`) |
-| `api`, `api2` | Orchestrateurs : authentification par jeton, sessions, enchaînement des étapes, publication d'événements, `/metrics` | FastAPI, Pydantic 2, httpx |
+| `api`, `api2` | Orchestrateurs : authentification par compte, sessions, enchaînement des étapes, publication d'événements, `/metrics` | FastAPI, Pydantic 2, httpx |
 | `collection` | Collecte OpenAlex | httpx, SQLAlchemy 2, psycopg 3 |
 | `rag` | Découpage et indexation des résumés ; seul service qui charge les modèles d'embeddings | PyMuPDF, fastembed, qdrant-client |
 | `analysis` | Fiches scientifiques | client LLM maison (API compatible OpenAI) |
@@ -126,7 +128,7 @@ Services d'infrastructure :
 |---|---|---|---|
 | `web` | nginx 1.27 (build Node 22) | 8078 | interface React ; relaie `/api` vers Traefik |
 | `traefik` | traefik v3.4 | 8079 (tableau de bord) | passerelle, `rate-limit`, tourniquet entre `api` et `api2`, contrôle de santé, métriques Prometheus |
-| `api`, `api2` | `sciforecast-backend:local` | 8077 (`api`) | orchestrateurs : jeton utilisateur, sessions, enchaînement des étapes, publication RabbitMQ ; aucune clé externe |
+| `api`, `api2` | `sciforecast-backend:local` | 8077 (`api`) | orchestrateurs : comptes, sessions, enchaînement des étapes, publication RabbitMQ ; aucune clé externe |
 | `postgres` | postgres:16-alpine | 5432 | sessions, articles, état des traitements et verrou partagé |
 | `qdrant` | qdrant/qdrant:v1.20.0 | 6333 | index vectoriel hybride |
 | `rabbitmq` | rabbitmq:3.13-management-alpine | 15672 (console) | message broker durable (`sciforecast.events` → `sciforecast.pipeline.events`) |
@@ -269,7 +271,7 @@ docker compose up -d --build        # construit les images et lance les 15 servi
 docker compose ps                   # tous doivent être « healthy »
 ```
 
-- **Interface web : http://127.0.0.1:8078**. Saisissez le jeton `SCIFORECAST_API_TOKEN` : il protège les actions qui consomment le quota Groq ou modifient les données, et reste gardé dans l'onglet seulement. Ce n'est pas un système de comptes : il convient à un usage local par une personne.
+- **Interface web** sur http://127.0.0.1:8078. À la première ouverture, utilisez la clé d’installation `SCIFORECAST_API_TOKEN` du fichier `.env` pour créer le compte administrateur. Si cette clé était partagée, remplacez-la par une nouvelle valeur aléatoire avant le démarrage. Gardez-la privée, car elle donne aussi les droits d’administration aux scripts.
 - API : http://127.0.0.1:8077 (documentation interactive : `/docs`, santé : `/health`, métriques Prometheus : `/metrics`).
 - Tableau de bord Traefik : http://127.0.0.1:8079/dashboard/.
 - **RabbitMQ Management** : http://127.0.0.1:15672 (défaut local : `sciforecast` / `sciforecast-local`, surchargeable via `RABBITMQ_USER` / `RABBITMQ_PASSWORD`).
@@ -278,18 +280,60 @@ docker compose ps                   # tous doivent être « healthy »
 - **Qdrant Dashboard** : http://127.0.0.1:6333/dashboard.
 - Les ports n'écoutent que sur 127.0.0.1. Les données restent dans `data/`, hors Git.
 
-### Utilisation
+### Accès et utilisation
+
+Une fois le compte administrateur créé, toute personne ayant accès à l’interface peut choisir **Créer mon compte**, saisir son adresse e-mail et confirmer un mot de passe de 12 à 256 caractères. L’inscription ouvre immédiatement l’espace client sans validation de l’adresse e-mail. Dans **Gestion des clients**, l’administrateur peut rechercher un compte par adresse e-mail, filtrer les comptes par statut, suspendre un accès ou le réactiver. Chaque utilisateur peut cliquer sur son initiale, ouvrir **Mon compte** et changer son mot de passe. Le changement de mot de passe ou la suspension du compte révoque toutes ses connexions. La réactivation permet une nouvelle connexion.
+
+Les clients consultent le même catalogue en lecture seule, y compris les études en cours. L’étude la plus récente s’ouvre automatiquement. Changez d’étude avec le sélecteur, puis ouvrez **Fiches**, **Synthèse** ou **Tendances et prévisions**. Le rapport PDF est accessible aux deux rôles.
+
+Les deux API partagent les tables `sf_accounts` et `sf_logins` dans PostgreSQL. En local sans `SCIFORECAST_DATABASE_URL`, les comptes sont enregistrés dans `data/accounts.sqlite3`. Les mots de passe sont hachés avec PBKDF2 et un sel individuel. La connexion expire au bout de huit heures. Après cinq échecs, attendez cinq minutes. Pour un déploiement derrière un proxy HTTPS, activez `SCIFORECAST_SECURE_COOKIE=true`.
+
+### Mon compte et vérification par e-mail
+
+Ouvrez **Mon compte** en cliquant sur vos initiales. Le prénom et le nom sont facultatifs et modifiables. La modification du mot de passe demande le mot de passe actuel. Les comptes existants conservent leurs identifiants lors de la mise à jour.
+
+- **Changer mon adresse e-mail** demande le mot de passe actuel et un code reçu sur la nouvelle adresse. La validation remplace l’adresse de connexion et déclenche une notification à l’ancienne adresse.
+- **Mot de passe oublié ?** est disponible depuis la connexion et dans **Mon compte**. Saisissez le code envoyé à l’adresse du compte et confirmez un nouveau mot de passe.
+- Un code contient huit chiffres, expire après 15 minutes et accepte cinq essais. Attendez une minute entre les demandes. Un nouveau code remplace le précédent pour la même opération. Après une modification de l’adresse ou du mot de passe, toutes les sessions et les codes du compte sont révoqués.
+
+#### Activer l’envoi des codes
+
+**Sous Windows avec Docker Desktop**, attendez la fin des traitements puis ouvrez [Configurer-emails.cmd](Configurer-emails.cmd) à la racine du projet. L’assistant utilise Python dans `backend/.venv` et le fichier `.env` existant.
+
+1. Indiquez le serveur, le port et le chiffrement de votre fournisseur SMTP. Les valeurs proposées correspondent à Gmail.
+2. Saisissez l’adresse autorisée à envoyer les codes. Laissez l’identifiant vide si cette adresse sert aussi à la connexion. Pour Gmail, utilisez un [mot de passe d’application Google](https://support.google.com/accounts/answer/185833?hl=fr) dans **Secret SMTP**.
+3. Cliquez sur **Tester et activer dans Docker**. L’assistant vérifie la connexion chiffrée et les identifiants sans envoyer de message, contrôle les paramètres des deux API, puis enregistre le secret dans le fichier local `.env` et recrée les deux API. Gardez ce fichier privé.
+4. Depuis **Mon compte**, demandez un nouveau code pour vérifier la réception.
+
+**Configuration manuelle** — Renseignez les valeurs de votre fournisseur dans le fichier local `.env`. Utilisez une adresse d’expédition autorisée et conservez le secret SMTP hors du dépôt.
+
+```dotenv
+SCIFORECAST_SMTP_HOST=smtp.example.org
+SCIFORECAST_SMTP_PORT=587
+SCIFORECAST_SMTP_SECURITY=starttls
+SCIFORECAST_SMTP_USER=compte@example.org
+SCIFORECAST_SMTP_PASSWORD=
+SCIFORECAST_SMTP_FROM=compte@example.org
+```
+
+Pour une connexion TLS dès l’ouverture, utilisez `ssl` et le port `465`. Les deux API doivent partager le même `SCIFORECAST_API_TOKEN`. Après configuration, appliquez les paramètres avec `docker compose up -d --no-deps --force-recreate api api2`. Sans serveur SMTP, l’inscription, la connexion, le profil et le changement de mot de passe avec le mot de passe actuel restent disponibles. Les opérations nécessitant un code signalent l’absence de configuration.
+
+### Préparer une étude en tant qu’administrateur
+
+La recherche ouvre les articles dès qu’elle est terminée. Lorsque vous lancez une génération, la page correspondante affiche la progression puis les résultats. Si vous lancez les fiches et les tendances ensemble, les articles apparaissent dès que les fiches sont prêtes, puis les prévisions s’ouvrent à la fin du calcul. Vous pouvez changer de page sans interrompre le travail. La navigation automatique s’arrête alors.
 
 1. **Nouvelle recherche** : sujet, mots-clés, années, nombre d'articles. La progression s'affiche en direct.
 2. **Traitements** : ingestion, fiches et tendances. L'ingestion porte par défaut sur toute la session ; les fiches vont jusqu'à 20 nouvelles par lancement, à cause du quota. Une estimation des requêtes Groq s'affiche avant le lancement, puis l'avancement (« Fiche 7 / 20 », passe de la synthèse).
-3. **Articles** : classés par citations, tri possible par année ; filtres par années, présence d'une fiche et **mot-clé commun** (mots-clés attribués par OpenAlex, présents dans au moins deux articles, avec leur nombre). Un clic ouvre l'article et son résumé. Choisissez un mot-clé commun, cochez de 2 à 20 articles, puis « Générer la synthèse » : des articles sur la même question donnent des thèmes partagés. Avant le lancement, un avertissement signale les articles choisis qui ne partagent aucun mot-clé avec les autres (indication, pas une certitude) (les sessions antérieures gardent le tri par pertinence et le filtre d'accès).
-4. **Fiche**, **Synthèse**, **Tendances et prévision**, puis **Rapport PDF**.
+3. **Fiches** : articles classés par citations, tri possible par année ; filtres par années, présence d'une fiche et **mot-clé commun** (mots-clés attribués par OpenAlex, présents dans au moins deux articles, avec leur nombre). Un clic ouvre l'article et son résumé. Choisissez un mot-clé commun, cochez de 2 à 20 articles, puis « Générer la synthèse » : des articles sur la même question donnent des thèmes partagés. Avant le lancement, un avertissement signale les articles choisis qui ne partagent aucun mot-clé avec les autres (indication, pas une certitude) (les sessions antérieures gardent le tri par pertinence et le filtre d'accès).
+4. **Fiche**, **Synthèse**, **Tendances et prévisions**, puis **Rapport PDF**.
 
 Les sessions dont les fiches ont été auditées (pilote J3) sont figées : les traitements y sont refusés (409).
 
 ### Routes principales
 
-Toutes les routes sauf `/health` exigent `Authorization: Bearer <SCIFORECAST_API_TOKEN>`.
+Les routes métier exigent une connexion. L’interface utilise un cookie HttpOnly et envoie `X-SciForecast: 1` pour les opérations d’écriture. Les scripts administratifs peuvent employer `Authorization: Bearer <SCIFORECAST_API_TOKEN>`. Les routes de recherche, de suivi des traitements et d’export JSON sont réservées à l’administration.
+
+Le navigateur consulte `GET /auth/status` avant la première installation. Seule la clé d’installation autorise `POST /auth/setup`. L’inscription publique via `POST /auth/register` crée exclusivement des comptes clients. La connexion passe par `POST /auth/login` avec `email` et `password`, puis `GET /auth/me` et `POST /auth/logout`. L’administrateur utilise `GET` et `POST /auth/clients` ainsi que `PATCH /auth/clients/{id}` pour modifier le champ `active`.
 
 | Route | Rôle |
 |---|---|
@@ -362,11 +406,13 @@ backend/sciforecast/
 backend/tests/      tests pytest (dont test_defense_improvements.py et test_architecture_v1.py)
 backend/scripts/    audits, évaluations, exploitation
 frontend/           React (src/), test de l'interface (e2e/), logo (public/, design/)
+docs/               cahier des charges et rapport en PDF, architecture et captures dans images/
 traefik/            configuration de la passerelle (rate-limit, LB)
 observability/      configuration Prometheus et dashboards Grafana pré-provisionnés
 db/                 init_schemas.sql (isolation logique des schémas PostgreSQL)
 k8s/                manifestes Kubernetes prêts au déploiement (namespace, config, gateway, microservices)
 data/               données locales des sessions, résultats et caches (hors Git)
+Configurer-emails.cmd  assistant Windows de configuration SMTP
 ```
 
 ## 7. Principes appliqués

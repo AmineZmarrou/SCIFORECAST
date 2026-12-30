@@ -17,8 +17,8 @@ export default function SessionsPage() {
           <p className="inline-flex items-center gap-1.5 text-[0.7rem] font-semibold uppercase tracking-wider text-brand-700 dark:text-brand-300">
             <LayersIcon size={13} /> Espace de veille
           </p>
-          <h1 className="mt-1">Sessions de recherche</h1>
-          <p className="muted mt-1 text-sm">Chaque session est une collecte OpenAlex et ses traitements.</p>
+          <h1 className="mt-1">Études</h1>
+          <p className="muted mt-1 text-sm">Les clients peuvent consulter toutes ces études. Ouvrez une étude pour préparer ses fiches, sa synthèse ou ses tendances.</p>
         </div>
         <Link to="/search" className="btn-accent">
           <PlusIcon size={16} />
@@ -28,9 +28,9 @@ export default function SessionsPage() {
 
       {data && data.length > 0 && (
         <div className="grid gap-3 sm:grid-cols-3">
-          <StatCard label="Sessions" value={data.length} hint="collectes enregistrées" />
+          <StatCard label="Études" value={data.length} hint="collectes enregistrées" />
           <StatCard label="Articles collectés" value={totalPapers.toLocaleString("fr-FR")} hint="cumul sur les sessions" accent="amber" />
-          <StatCard label="Terminées" value={`${completedCount}/${data.length}`} hint="statut completed" accent="neutral" />
+          <StatCard label="Terminées" value={`${completedCount}/${data.length}`} hint="collectes terminées" accent="neutral" />
         </div>
       )}
 
@@ -78,7 +78,7 @@ export default function SessionsPage() {
                             : "bg-amber-500 dark:bg-amber-400"
                         }`}
                       />
-                      {s.status}
+                      {({ completed: "Terminée", partial: "Partielle", failed: "Échec", running: "En cours", cancelled: "Annulée" } as Record<string, string>)[s.status] ?? s.status}
                     </Badge>
                   </td>
                   <td className="text-right font-medium tabular-nums">{s.retained}</td>

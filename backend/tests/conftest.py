@@ -51,3 +51,14 @@ def paper_factory():
         return Paper(**base)
 
     return _make
+
+
+def authenticated_app(settings, *args, **kwargs):
+    """Les tests métier sans jeton simulent un administrateur déjà connecté."""
+    from sciforecast.api.app import create_app
+    from sciforecast.api.auth import User, current_user
+
+    app = create_app(settings, *args, **kwargs)
+    if not settings.api_token:
+        app.dependency_overrides[current_user] = lambda: User(email="test@example.org", role="admin")
+    return app

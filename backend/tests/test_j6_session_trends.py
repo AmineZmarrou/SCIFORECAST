@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from sciforecast.api.app import create_app
+from conftest import authenticated_app as create_app
 from sciforecast.config import Settings
 from sciforecast.connectors.openalex import OpenAlexClient
 from sciforecast.report.pdf import build_html, load_inputs

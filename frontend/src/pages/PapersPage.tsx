@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useLaunchPipeline } from "../PipelineProgress";
+import { Link } from "react-router-dom";
 import { api, ApiError, type PapersQuery } from "../api";
 import { ABSTRACT_SESSION_LABELS, ACCESS_LABELS, AccessBadge, Badge, ErrorBox, Loading } from "../components";
 import { AlertTriangleIcon, ArrowLeftIcon, ArrowRightIcon, SearchIcon, SparklesIcon, XIcon } from "../icons";
@@ -21,7 +22,7 @@ function useSelection(sessionId: string) {
 }
 
 function SelectionBar({ sessionId, picked, clear }: { sessionId: string; picked: Picked; clear: () => void }) {
-  const navigate = useNavigate();
+  const launch = useLaunchPipeline(sessionId);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const ids = Object.keys(picked);
@@ -31,9 +32,9 @@ function SelectionBar({ sessionId, picked, clear }: { sessionId: string; picked:
     setError(null);
     setSending(true);
     try {
-      await api.pipeline(sessionId, ["ingest", "fiches", "synthesis"], 40, Math.min(MAX_SELECTION, ids.length), ids);
+      await launch(["ingest", "fiches", "synthesis"], 40, Math.min(MAX_SELECTION, ids.length), ids);
+      sessionStorage.removeItem(storageKey(sessionId));
       clear();
-      navigate(`/sessions/${sessionId}/pipeline`);
     } catch (err) {
       setError(err instanceof ApiError ? err : new ApiError(0, String(err)));
     } finally {

@@ -1,6 +1,7 @@
 """Configuration centralisée (NF01, NF06). Les secrets viennent de l'environnement ou du fichier .env."""
 
 from pathlib import Path
+from typing import Literal
 
 from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -42,7 +43,16 @@ class Settings(BaseSettings):
     api_host: str = Field("127.0.0.1", validation_alias="SCIFORECAST_API_HOST")
     # 8077 : le port 8000 est souvent déjà pris (autre projet Docker sur ce poste).
     api_port: int = Field(8077, ge=1, le=65535, validation_alias="SCIFORECAST_API_PORT")
+    secure_cookie: bool = Field(False, validation_alias="SCIFORECAST_SECURE_COOKIE")
     api_token: SecretStr | None = Field(None, validation_alias="SCIFORECAST_API_TOKEN")
+
+    # Courrier transactionnel réservé aux orchestrateurs.
+    smtp_host: str | None = Field(None, validation_alias="SCIFORECAST_SMTP_HOST")
+    smtp_port: int = Field(587, ge=1, le=65535, validation_alias="SCIFORECAST_SMTP_PORT")
+    smtp_security: Literal["starttls", "ssl"] = Field("starttls", validation_alias="SCIFORECAST_SMTP_SECURITY")
+    smtp_user: str | None = Field(None, validation_alias="SCIFORECAST_SMTP_USER")
+    smtp_password: SecretStr | None = Field(None, validation_alias="SCIFORECAST_SMTP_PASSWORD")
+    smtp_from: str | None = Field(None, validation_alias="SCIFORECAST_SMTP_FROM")
 
     # --- Microservices --------------------------------------------------------------
     # Jeton partagé entre l'orchestrateur et les services internes (en-tête X-Internal-Token).

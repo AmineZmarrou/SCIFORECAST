@@ -28,9 +28,9 @@ export function Loading({ what = "Chargement" }: { what?: string }) {
 export function ErrorBox({ error }: { error: ApiError }) {
   const hint =
     error.status === 401
-      ? "Jeton refusé : saisissez le jeton SCIFORECAST_API_TOKEN en haut de la page."
+      ? "Veuillez vous reconnecter."
       : error.status === 404
-        ? "Ce résultat n'a pas encore été produit pour cette session. Lancez les étapes nécessaires depuis l'onglet « Traitements » (ingestion, puis fiches, puis synthèse)."
+        ? "Ce résultat n’est pas encore disponible pour cette étude."
         : error.status === 0
           ? ""
           : `Erreur ${error.status}.`;

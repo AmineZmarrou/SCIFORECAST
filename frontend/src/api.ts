@@ -1,12 +1,9 @@
-// Client de l'API SciForecast. Le jeton est saisi par l'utilisateur et gardé dans sessionStorage
-// (effacé à la fermeture de l'onglet), jamais dans le code ni dans le dépôt.
-
 const BASE = "/api";
-const TOKEN_KEY = "sciforecast-token";
 
-export const getToken = () => sessionStorage.getItem(TOKEN_KEY) ?? "";
-export const setToken = (t: string) => sessionStorage.setItem(TOKEN_KEY, t.trim());
-export const clearToken = () => sessionStorage.removeItem(TOKEN_KEY);
+export interface Names { first_name: string; last_name: string }
+export interface User extends Names { email: string; role: "admin" | "client" }
+export interface Client extends Names { id: string; email: string; active: boolean }
+export interface Credentials { email: string; password: string }
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -20,16 +17,16 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 async function send(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
-  const token = getToken();
-  if (token) headers.set("Authorization", `Bearer ${token}`);
+  headers.set("X-SciForecast", "1");
   if (init.body) headers.set("Content-Type", "application/json");
   let res: Response;
   try {
     res = await fetch(BASE + path, { ...init, headers });
   } catch {
-    throw new ApiError(0, "API injoignable : est-elle démarrée (docker compose up -d) ?");
+    throw new ApiError(0, "Le service est momentanément indisponible. Réessayez dans quelques instants.");
   }
   if (!res.ok) {
+    if (res.status === 401 && (!path.startsWith("/auth/") || path.startsWith("/auth/clients") || path === "/auth/profile" || path === "/auth/email/confirm")) window.dispatchEvent(new Event("signed-out"));
     let detail = res.statusText;
     try {
       const body = await res.json();
@@ -162,6 +159,27 @@ export interface CollectionProgress {
 export interface Suggestion { label: string; works_count: number; corrected: boolean }
 
 export const api = {
+  status: () => request<{ setup_required: boolean; setup_enabled: boolean }>("/auth/status"),
+  me: () => request<User>("/auth/me"),
+  setup: (data: Credentials, key: string) => request<User>("/auth/setup", {
+    method: "POST", headers: { Authorization: `Bearer ${key}` }, body: JSON.stringify(data),
+  }),
+  register: (data: Credentials) => request<User>("/auth/register", { method: "POST", body: JSON.stringify(data) }),
+  login: (data: Credentials) => request<User>("/auth/login", { method: "POST", body: JSON.stringify(data) }),
+  saveProfile: (names: Names) => request<User>("/auth/profile", { method: "PATCH", body: JSON.stringify(names) }),
+  requestEmail: (email: string, password: string) =>
+    request("/auth/email/request", { method: "POST", body: JSON.stringify({ email, password }) }),
+  confirmEmail: (email: string, code: string) =>
+    request("/auth/email/confirm", { method: "POST", body: JSON.stringify({ email, code }) }),
+  requestReset: (email: string) => request("/auth/reset/request", { method: "POST", body: JSON.stringify({ email }) }),
+  confirmReset: (email: string, code: string, replacement: string) =>
+    request("/auth/reset/confirm", { method: "POST", body: JSON.stringify({ email, code, replacement }) }),
+  changePassword: (current: string, replacement: string) =>
+    request("/auth/password", { method: "POST", body: JSON.stringify({ current, replacement }) }),
+  logout: () => request("/auth/logout", { method: "POST" }),
+  clients: () => request<Client[]>("/auth/clients"),
+  setAccess: (id: string, active: boolean) =>
+    request(`/auth/clients/${id}`, { method: "PATCH", body: JSON.stringify({ active }) }),
   suggestions: (q: string, signal?: AbortSignal) =>
     request<{ suggestions: Suggestion[] }>(`/suggestions?q=${encodeURIComponent(q)}`, { signal }),
   health: () => request<Health>("/health"),

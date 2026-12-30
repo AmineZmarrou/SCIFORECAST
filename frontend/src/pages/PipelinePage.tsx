@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { api, ApiError, type Job, type PipelineStep, type StepProgress } from "../api";
-import { Badge, ErrorBox } from "../components";
+import { api, ApiError, type PipelineStep } from "../api";
+import { PipelineProgress, useLaunchPipeline, usePipelineJob } from "../PipelineProgress";
+import { ErrorBox } from "../components";
 import { Link } from "react-router-dom";
 import { AlertTriangleIcon, ArrowRightIcon, SlidersIcon } from "../icons";
 import { QUOTA_PER_DAY, estimateRequests } from "../quota";
 
-const DONE = ["completed", "partial", "failed", "cancelled", "interrupted"];
 const MAX_FICHES = 20;     // par traitement (quotas gratuits du LLM) ; relancer pour en ajouter d'autres
 const MAX_INGEST_API = 500; // plafond de l'API
 const STEPS: [PipelineStep, string, string][] = [
@@ -14,36 +14,19 @@ const STEPS: [PipelineStep, string, string][] = [
   ["trends", "Tendances", "part du sujet dans sa discipline par année, prévision, mots-clés (OpenAlex, sans LLM)"],
 ];
 
-function LiveStep({ p }: { p: StepProgress }) {
-  const fiches = p.step === "fiches";
-  const pct = p.total ? Math.round((100 * p.done) / p.total) : 0;
-  const text = fiches
-    ? `Fiche ${p.done} / ${p.total}${p.failures ? ` (${p.failures} en échec)` : ""}`
-    : p.total ? `Passe ${Math.min(p.done + 1, p.total)} / ${p.total} : ${p.label}${p.detail ? ` (${p.detail})` : ""}`
-      : `Préparation : ${p.label}`;
-  return (
-    <div className="mt-3 space-y-1.5" aria-live="polite">
-      <div className="flex justify-between gap-3 text-sm"><span>{text}</span><span className="tabular-nums">{pct} %</span></div>
-      <div className="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-[#1c2c27]" role="progressbar"
-        aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={fiches ? "Fiches" : "Synthèse"}>
-        <div className="h-full rounded-full bg-brand-600 transition-all duration-500" style={{ width: `${pct}%` }} />
-      </div>
-    </div>
-  );
-}
-
 export default function PipelinePage({ sessionId, retained, abstractOnly = true, citationRanked = false }:
   { sessionId: string; retained?: number; abstractOnly?: boolean; citationRanked?: boolean }) {
   // L'ingestion porte sur les articles de la session : son maximum est le nombre d'articles collectés.
   const maxIngest = Math.max(1, Math.min(retained ?? MAX_INGEST_API, MAX_INGEST_API));
-  // La synthèse ne se lance plus ici : elle porte sur les articles choisis dans l'onglet « Articles ».
+  // La synthèse ne se lance plus ici : elle porte sur les articles choisis dans l'onglet « Fiches ».
   const [steps, setSteps] = useState<PipelineStep[]>(["ingest", "fiches", "trends"]);
   const [ingestLimit, setIngestLimit] = useState(40);
   const [ingestTouched, setIngestTouched] = useState(false);
   const [withFiche, setWithFiche] = useState<number | null>(null);
-  const [live, setLive] = useState<StepProgress | null>(null);
   const [fichesLimit, setFichesLimit] = useState(MAX_FICHES);
-  const [job, setJob] = useState<Job | null>(null);
+  const tracker = usePipelineJob(null);
+  const { job, setJob, running } = tracker;
+  const launch = useLaunchPipeline(sessionId);
   const [error, setError] = useState<ApiError | null>(null);
   const [sending, setSending] = useState(false);
 
@@ -63,28 +46,6 @@ export default function PipelinePage({ sessionId, retained, abstractOnly = true,
     }).catch(() => undefined);
   }, [sessionId]);
 
-  useEffect(() => {
-    if (!job || DONE.includes(job.status)) return;
-    const t = setInterval(() => api.job(job.id).then(setJob).catch(() => undefined), 2000);
-    return () => clearInterval(t);
-  }, [job]);
-  // Avancement de l'étape longue en cours (fiches ou synthèse), écrit par les services.
-  const current = job && !DONE.includes(job.status) ? (job.progress ?? []).at(-1) ?? "" : "";
-  const liveStep = current.includes("fiches scientifiques : en cours") ? "fiches"
-    : current.includes("synthèse : en cours") ? "synthesis" : null;
-  useEffect(() => {
-    if (!job || !liveStep) { setLive(null); return; }
-    const since = Date.parse(job.created_at);
-    const read = () => api.pipelineProgress(sessionId).then((r) => {
-      const p = r[liveStep];
-      setLive(p && Date.parse(p.updated_at) >= since ? p : null);  // ignore un fichier d'un traitement précédent
-    }).catch(() => undefined);
-    read();
-    const t = setInterval(read, 2000);
-    return () => clearInterval(t);
-  }, [job?.id, job?.created_at, liveStep, sessionId]);
-
-  const running = job !== null && !DONE.includes(job.status);
   const newFiches = steps.includes("fiches") && retained !== undefined && withFiche !== null
     ? Math.max(0, Math.min(fichesLimit, retained - withFiche)) : 0;
   const synthesisOf = 0;
@@ -98,7 +59,7 @@ export default function PipelinePage({ sessionId, retained, abstractOnly = true,
     setError(null);
     setSending(true);
     try {
-      setJob(await api.pipeline(sessionId, steps, clamp(ingestLimit, maxIngest), clamp(fichesLimit, MAX_FICHES)));
+      await launch(steps, clamp(ingestLimit, maxIngest), clamp(fichesLimit, MAX_FICHES));
     } catch (err) {
       setError(err instanceof ApiError ? err : new ApiError(0, String(err)));
     } finally {
@@ -119,7 +80,7 @@ export default function PipelinePage({ sessionId, retained, abstractOnly = true,
       <form className="form md:grid-cols-2" onSubmit={submit}>
         <p className="md:col-span-2 m-0 text-sm text-slate-600 dark:text-[#9cb6ad]">
           La <b>synthèse</b> se génère à partir des articles que vous choisissez : cochez-les dans l'onglet{" "}
-          <Link to={`/sessions/${sessionId}/papers`}>« Articles »</Link>, puis « Générer la synthèse ».
+          <Link to={`/sessions/${sessionId}/papers`}>« Fiches »</Link>, puis « Générer la synthèse ».
         </p>
         <fieldset className="md:col-span-2 grid gap-3 sm:grid-cols-2">
           <legend>Étapes</legend>
@@ -205,34 +166,11 @@ export default function PipelinePage({ sessionId, retained, abstractOnly = true,
         </div>
       </form>
       {error && <ErrorBox error={error} />}
-      {job && (
-        <div className="card">
-          <p className="flex flex-wrap items-center gap-2.5 text-sm">
-            {running && (
-              <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-brand-600 dark:border-[#2a3f37] dark:border-t-brand-400" />
-            )}
-            <span>Traitement <code className="ref">{job.id.slice(0, 8)}</code></span>
-            <Badge tone={job.status === "completed" ? "good" : running ? "warn" : "bad"}>{job.status}</Badge>
-            {running && !job.cancel_requested && (
-              <button className="link ml-auto text-sm" onClick={() => api.cancelJob(job.id).then(setJob)}>Annuler</button>
-            )}
-            {job.cancel_requested && running && <span className="muted text-sm">annulation demandée</span>}
-          </p>
-          {(job.progress ?? []).length > 0 && (
-            <ol className="mt-3 list-decimal space-y-1.5 rounded-xl bg-slate-50/80 py-3 pl-9 pr-4 text-sm text-ink/90 dark:bg-[#0e1714] dark:text-ink-dark/85">
-              {(job.progress ?? []).map((p, i) => <li key={i}>{p}</li>)}
-            </ol>
-          )}
-          {live && <LiveStep p={live} />}
-          {synthesisDone && (
-            <p className="mt-3">
-              <Link to={`/sessions/${sessionId}/synthesis`} className="inline-flex items-center gap-1.5 font-medium">
-                Voir la synthèse <ArrowRightIcon size={15} />
-              </Link>
-            </p>
-          )}
-          {job.errors.map((e) => <p key={e} className="warn-text mt-2 text-sm">{e}</p>)}
-        </div>
+      <PipelineProgress sessionId={sessionId} tracker={tracker} />
+      {synthesisDone && (
+        <Link to={`/sessions/${sessionId}/synthesis`} className="inline-flex items-center gap-1.5 font-medium">
+          Voir la synthèse <ArrowRightIcon size={15} />
+        </Link>
       )}
     </section>
   );

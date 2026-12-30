@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api, ApiError, type CollectionProgress, type Job, type SearchFilters } from "../api";
 import { Badge, ErrorBox } from "../components";
 import QueryInput from "../QueryInput";
@@ -52,6 +52,7 @@ function Progress({ p }: { p: CollectionProgress }) {
 }
 
 export default function SearchPage() {
+  const navigate = useNavigate();
   const [f, setF] = useState<SearchFilters>({
     query: '"explainable artificial intelligence" OR "explainable AI"', keywords: [], year_start: 2017,
     year_end: 2025, types: [...TYPES], languages: ["en"], min_citations: null, max_results: 100,
@@ -68,7 +69,12 @@ export default function SearchPage() {
     return () => clearInterval(t);
   }, [job]);
 
-  // Relue à chaque mise à jour du traitement, y compris la dernière.
+  useEffect(() => {
+    if (job?.status !== "completed" || !job.session_id) return;
+    navigate(`/sessions/${job.session_id}/papers`);
+    window.scrollTo(0, 0);
+  }, [job?.status, job?.session_id, navigate]);
+
   useEffect(() => {
     if (!job?.session_id) return;
     api.progress(job.session_id).then((p) => { if ("target" in p) setProgress(p); }).catch(() => undefined);
@@ -109,8 +115,8 @@ export default function SearchPage() {
         </p>
         <h1 className="mt-1">Nouvelle recherche</h1>
         <p className="muted mt-1 max-w-3xl text-sm">
-          Les articles les plus cités qui correspondent au sujet et ont un résumé. Les fiches et la synthèse se lancent
-          ensuite depuis l'onglet « Traitements » de la session.
+          Les articles s’afficheront automatiquement à la fin de la recherche. Vous pourrez ensuite
+          sélectionner les articles à synthétiser ou lancer la génération des fiches et des tendances.
         </p>
       </div>
       <form className="form relative" onSubmit={submit}>

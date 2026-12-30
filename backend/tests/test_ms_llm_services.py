@@ -7,7 +7,7 @@ import httpx
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from sciforecast.api.app import create_app
+from conftest import authenticated_app as create_app
 from sciforecast.config import Settings
 from sciforecast.services import analysis as analysis_service
 from sciforecast.services import synthesis as synthesis_service

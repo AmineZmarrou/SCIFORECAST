@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from conftest import make_work
-from sciforecast.api.app import create_app
+from conftest import authenticated_app as create_app
 from sciforecast.collect import collect
 from sciforecast.collection_run import run_collection
 from sciforecast.config import Settings

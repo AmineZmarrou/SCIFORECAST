@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from sciforecast.api.app import create_app
+from conftest import authenticated_app as create_app
 from sciforecast.config import Settings
 from sciforecast.services import report as report_service
 from sciforecast.services.common import CircuitBreaker, ServiceClient, ServiceUnavailable

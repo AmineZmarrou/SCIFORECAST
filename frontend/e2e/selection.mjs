@@ -14,10 +14,12 @@ const browser = await chromium.launch({
 });
 try {
   const page = await browser.newPage();
-  await page.addInitScript(t => sessionStorage.setItem("sciforecast-token", t), token);
+  await page.route(base + "/api/**", route => route.continue({
+    headers: { ...route.request().headers(), Authorization: "Bearer " + token },
+  }));
   // Simuler une page pleine sans modifier le corpus.
-  await page.route("**/api/sessions/*/papers?*", async route => {
-    const response = await route.fetch();
+  await page.route(base + "/api/sessions/*/papers?*", async route => {
+    const response = await route.fetch({ headers: { Authorization: "Bearer " + token } });
     const data = await response.json();
     const items = Array.from({length: 25}, (_, i) => ({
       ...data.items[0], rank: i + 1, openalex_id: "W" + (10000 + i), title: "Article " + (i + 1),

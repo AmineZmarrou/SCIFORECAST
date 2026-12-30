@@ -49,7 +49,7 @@ def test_reason_without_forecast():
 def test_api_and_pdf_accept_a_session_without_forecast(tmp_path):
     from fastapi.testclient import TestClient
 
-    from sciforecast.api.app import create_app
+    from conftest import authenticated_app as create_app
     from sciforecast.report.pdf import build_pdf
 
     sid = "20261229T000000Z-abcdef"

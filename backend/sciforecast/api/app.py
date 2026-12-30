@@ -14,21 +14,19 @@
     POST /sessions/{id}/pipeline       ingestion, fiches, synthèse (asynchrone ; sessions auditées figées)
 
 Sécurité (NF01, NF08) :
-- si SCIFORECAST_API_TOKEN est défini, toutes les routes sauf /health exigent l'en-tête
-  « Authorization: Bearer <jeton> » ; le serveur n'écoute que sur 127.0.0.1 par défaut ;
+- connexion par compte ou jeton administrateur pour les scripts.
 - entrées validées (filtres de recherche, identifiants) ; aucun chemin de fichier n'est construit à partir
   d'une entrée non validée ;
 - aucune clé d'API n'est renvoyée ni journalisée ; les erreurs internes ne renvoient pas de trace.
 """
 
 import contextlib
-import hmac
 import json
 import re
 import uuid
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, StringConstraints
@@ -40,6 +38,7 @@ from ..connectors.openalex import OpenAlexClient, OpenAlexError, now_utc
 from ..connectors.suggest import suggest
 from ..models import MAX_SELECTION, PAPER_ID_PATTERN, SearchFilters, session_expression
 from ..report.pdf import build_pdf
+from .auth import User, admin, current_user, install_auth
 from .jobs import Job, JobRunner
 from .store import Store, check_session_id
 
@@ -235,6 +234,7 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
     @contextlib.asynccontextmanager
     async def lifespan(_app):
         yield
+        app.state.auth_engine.dispose()
         for cl in clients:
             await cl.aclose()
 
@@ -246,7 +246,7 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
     install_observability(app, "orchestrator")
     broker = EventBroker(settings.broker_url, settings.broker_user, settings.broker_password,
                          service_name="orchestrator")
-    token = settings.api_token.get_secret_value() if settings.api_token else None
+    install_auth(app, settings)
     internal_token = settings.internal_token.get_secret_value() if settings.internal_token else None
 
     def make_client() -> OpenAlexClient:
@@ -260,14 +260,24 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
             cache_dir=settings.sciforecast_data_dir / "cache" / "openalex",
             cache_ttl_hours=settings.openalex_cache_ttl_hours)
 
-    def auth(authorization: Annotated[str | None, Header()] = None) -> None:
-        if token is None:
-            return
-        given = (authorization or "").removeprefix("Bearer ").strip()
-        if not hmac.compare_digest(given.encode(), token.encode()):
-            raise HTTPException(401, "jeton d'accès manquant ou invalide")
+    protected = [Depends(current_user)]
+    restricted = [Depends(admin)]
 
-    protected = [Depends(auth)]
+    from fastapi.exception_handlers import request_validation_exception_handler
+    from fastapi.exceptions import RequestValidationError
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError):
+        if request.url.path.startswith("/auth/"):
+            message = "Vérifiez l’adresse e-mail et le mot de passe (12 à 256 caractères)."
+            if request.url.path.endswith("/profile"):
+                message = "Le prénom et le nom sont limités à 80 caractères chacun."
+            elif request.url.path.endswith("/confirm"):
+                message = "Vérifiez le code à 8 chiffres et les champs du formulaire."
+            elif request.url.path.endswith("/reset/request"):
+                message = "Vérifiez votre adresse e-mail."
+            return JSONResponse(status_code=422, content={"detail": message})
+        return await request_validation_exception_handler(request, exc)
 
     @app.exception_handler(Exception)
     async def internal_error(request: Request, exc: Exception):  # pas de trace ni de secret dans la réponse
@@ -275,11 +285,11 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
 
     @app.get("/health")
     def health() -> dict:
-        return {"status": "ok", "version": __version__, "auth_required": token is not None}
+        return {"status": "ok", "version": __version__, "auth_required": True}
 
     # --- sessions -----------------------------------------------------------
 
-    @app.post("/research-sessions", status_code=202, dependencies=protected)
+    @app.post("/research-sessions", status_code=202, dependencies=restricted)
     def create_session(req: SessionRequest) -> Job:
         if req.filters.max_results > MAX_RESULTS_API:
             raise HTTPException(422, f"max_results limité à {MAX_RESULTS_API} depuis l'API")
@@ -317,7 +327,7 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
         except RuntimeError as exc:
             raise HTTPException(409, str(exc))
 
-    @app.get("/research-sessions/{session_id}/progress", dependencies=protected)
+    @app.get("/research-sessions/{session_id}/progress", dependencies=restricted)
     def collection_progress(session_id: str) -> dict:
         """Compteurs de la collecte en cours ou terminée ; vide si aucun (ancienne session)."""
         path = settings.sciforecast_data_dir / "corpus" / check_session_id(session_id) / "progress.json"
@@ -326,7 +336,7 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
         except (OSError, ValueError):
             return {}
 
-    @app.get("/sessions/{session_id}/pipeline/progress", dependencies=protected)
+    @app.get("/sessions/{session_id}/pipeline/progress", dependencies=restricted)
     def pipeline_progress(session_id: str) -> dict:
         """Avancement des étapes longues (fiches, synthèse) d'après les fichiers écrits par les services."""
         from .. import progress
@@ -337,7 +347,7 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
 
     run_step = step_runner or default_step_runner
 
-    @app.post("/sessions/{session_id}/pipeline", status_code=202, dependencies=protected)
+    @app.post("/sessions/{session_id}/pipeline", status_code=202, dependencies=restricted)
     def pipeline(session_id: str, req: PipelineRequest) -> Job:
         """Ingestion, fiches et synthèse d'une session, dans l'ordre, en un traitement annulable entre étapes.
 
@@ -432,8 +442,12 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
         return store.sessions()
 
     @app.get("/research-sessions/{session_id}", dependencies=protected)
-    def get_session(session_id: str) -> dict:
+    def get_session(session_id: str, user: User = Depends(current_user)) -> dict:
         check_session_id(session_id)
+        if user.role == "client":
+            session = store.session(session_id)
+            return {"session": {k: session.get(k) for k in ("id", "filters", "rules_version", "status", "stats")},
+                    "jobs": []}
         jobs = [j.model_dump(mode="json") for j in runner.all_jobs() if j.session_id == session_id]
         try:
             session = store.session(session_id)
@@ -443,14 +457,14 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
             session = None
         return {"session": session, "jobs": jobs}
 
-    @app.get("/jobs/{job_id}", dependencies=protected)
+    @app.get("/jobs/{job_id}", dependencies=restricted)
     def get_job(job_id: str) -> Job:
         job = runner.get(job_id)
         if not job:
             raise HTTPException(404, "traitement introuvable")
         return job
 
-    @app.post("/jobs/{job_id}/cancel", dependencies=protected)
+    @app.post("/jobs/{job_id}/cancel", dependencies=restricted)
     def cancel_job(job_id: str) -> Job:
         job = runner.cancel(job_id)
         if not job:
@@ -502,7 +516,7 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
                 "items": [{**{k: p.get(k) for k in fields}, "has_fiche": p["openalex_id"] in with_fiche}
                           for p in items[offset:offset + limit]]}
 
-    @app.get("/sessions/{session_id}/selection-check", dependencies=protected)
+    @app.get("/sessions/{session_id}/selection-check", dependencies=restricted)
     def check_selection(session_id: str, papers: Annotated[str, Query(max_length=20 * MAX_SELECTION)]) -> dict:
         """Mots-clés communs aux articles choisis pour la synthèse (papers=W1,W2,…), et articles sans lien."""
         ids = list(dict.fromkeys(v.strip() for v in papers.split(",") if v.strip()))
@@ -552,7 +566,7 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
                 "series": t["series"]["points"], "notes": t["series"]["notes"],
                 "keywords": _filter_declining(store.keywords(session_id))}
 
-    @app.get("/sessions/{session_id}/report", dependencies=protected)
+    @app.get("/sessions/{session_id}/report", dependencies=restricted)
     def report(session_id: str) -> dict:
         session = store.session(session_id)
         part = {}
@@ -598,7 +612,7 @@ def create_app(settings: Settings | None = None, client_factory=None, wait_jobs:
                                        transport=service_transport)  # disjoncteur distinct de la collecte
         clients.append(suggest_client)
 
-    @app.get("/suggestions", dependencies=protected)
+    @app.get("/suggestions", dependencies=restricted)
     async def suggestions(q: Annotated[str, Query(min_length=3, max_length=80)]) -> dict:
         """Suggestions facultatives : en cas de panne, une liste vide, jamais une erreur pour l'utilisateur."""
         if suggest_client is not None:

@@ -1,3 +1,4 @@
+import { useAdmin } from "../role";
 import {
   Area, CartesianGrid, ComposedChart, Legend, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
@@ -44,9 +45,12 @@ function KeywordTable({ title, items, ratio }: { title: string; items: KeywordTr
 }
 
 export default function ForecastsPage({ sessionId }: { sessionId: string }) {
+  const admin = useAdmin();
   const { isDark } = useTheme();
   const { data, error, loading } = useApi(() => api.forecasts(sessionId), [sessionId]);
   if (loading) return <Loading what="Chargement des tendances" />;
+  if (!admin && (error?.status === 404 || data?.same_query === false))
+    return <p className="box" role="status">Les tendances de cette étude ne sont pas encore disponibles.</p>;
   if (error) return <ErrorBox error={error} />;
   const d = data!;
   // Historique trop court (moins de 5 années utilisables) : série publiée, aucune prévision (F14).
@@ -66,7 +70,7 @@ export default function ForecastsPage({ sessionId }: { sessionId: string }) {
     ? (value / previous - 1).toLocaleString("fr-FR", { style: "percent", signDisplay: "always", maximumFractionDigits: 1 })
     : "—";
   const firstBaseline = d.baseline_forecast[0];
-  const showBaseline = d.forecast.some(f => f.model !== "naive");
+  const showBaseline = admin && d.forecast.some(f => f.model !== "naive");
   for (const f of d.forecast) {
     rows[f.year] = { ...(rows[f.year] ?? { year: f.year }), forecast: f.value * 100,
       band: f.low !== null && f.high !== null ? [f.low * 100, f.high * 100] : undefined };
@@ -124,7 +128,7 @@ export default function ForecastsPage({ sessionId }: { sessionId: string }) {
           </span>
         </div>
       )}
-      {d.same_query && d.inferred_profile && (
+      {admin && d.same_query && d.inferred_profile && (
         <div className="box flex items-start gap-2.5">
           <InfoIcon size={17} className="mt-0.5 text-brand-600 dark:text-brand-400" />
           <span>
@@ -135,15 +139,20 @@ export default function ForecastsPage({ sessionId }: { sessionId: string }) {
         </div>
       )}
 
-      <div className="card space-y-2 text-sm">
+      {admin ? <div className="card space-y-2 text-sm">
         <p>La période sélectionnée limite les articles du corpus. Pour mesurer la tendance, le modèle utilise
           l’historique OpenAlex du sujet{last && ` jusqu’en ${last.year}, dernière année complète`}.</p>
         {last && lastForecast && d.chosen_model === "naive" && <p>
           Faute de meilleure estimation démontrée, le modèle de référence reconduit la part de {last.year} ({pct(last.share)}) pour {lastForecast.year}.
           Cette estimation ne tient pas compte des données partielles.
         </p>}
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      </div> : <div>
+        <h1>Tendances et prévisions</h1>
+        <p className="muted mt-2 text-sm">La courbe montre la part des publications consacrées à ce sujet dans la discipline « {d.reference_label} ».
+          Les projections sont indicatives et s’appuient sur les années complètes disponibles.</p>
+        {breaks.length > 0 && <p className="box warn">Le nombre de publications recensées a fortement changé en {breaks.join(", ")}. Comparez ces années avec prudence.</p>}
+      </div>}
+      <div className={admin ? "grid gap-3 sm:grid-cols-2 lg:grid-cols-4" : "grid gap-3 sm:grid-cols-2"}>
         <StatCard
           label="Dernière part annuelle complète"
           value={last ? pct(last.share) : "—"}
@@ -152,9 +161,10 @@ export default function ForecastsPage({ sessionId }: { sessionId: string }) {
         <StatCard
           label={lastForecast ? `Prévision ${lastForecast.year}` : "Prévision"}
           value={lastForecast ? pct(lastForecast.value) : "—"}
-          hint={noForecast ? (d.chosen_model ? "Horizon dépassé, actualisez les tendances" : "historique trop court") : d.chosen_model ?? undefined}
+          hint={!admin ? (noForecast ? "Données insuffisantes" : "Estimation") : noForecast ? (d.chosen_model ? "Horizon dépassé, actualisez les tendances" : "historique trop court") : d.chosen_model ?? undefined}
           accent="amber"
         />
+        {admin && <>
         <StatCard
           label="Modèle retenu"
           value={d.chosen_model ?? "aucun"}
@@ -167,8 +177,10 @@ export default function ForecastsPage({ sessionId }: { sessionId: string }) {
           hint={breaks.length ? breaks.join(", ") : "série homogène"}
           accent="neutral"
         />
+        </>}
       </div>
 
+      {admin && <>
       <h2 className="mt-6">
         Part de « {d.same_query ? d.topic_label : "IA explicable (XAI)"} » dans les publications en{" "}
         {d.same_query ? d.reference_label : "Artificial Intelligence"}
@@ -180,6 +192,7 @@ export default function ForecastsPage({ sessionId }: { sessionId: string }) {
       {last && firstForecast && partial && <p className="muted small">
         Le pointillé orange relie {last.year} à la projection de {firstForecast.year}. Les données de {partial.year} figurent séparément sous le graphique.
       </p>}
+      </>}
       <div className="chart">
         <ResponsiveContainer width="100%" height={340}>
           <ComposedChart data={chart} margin={{ top: 12, right: 20, left: 0, bottom: 4 }}>
@@ -218,7 +231,7 @@ export default function ForecastsPage({ sessionId }: { sessionId: string }) {
           </ComposedChart>
         </ResponsiveContainer>
       </div>
-      {partial && (
+      {admin && partial && (
         <section className="card space-y-3" aria-label="Données provisoires">
           <h3>{partial.year} · données provisoires</h3>
           <p className="text-sm">Seules les années complètes alimentent la courbe et le modèle.
@@ -257,7 +270,7 @@ export default function ForecastsPage({ sessionId }: { sessionId: string }) {
           {!comparison && <p className="muted text-sm">Relancez les tendances pour obtenir la comparaison à dates égales.</p>}
         </section>
       )}
-      {denomBreaks.length > 0 && (
+      {admin && denomBreaks.length > 0 && (
         <div className="box warn flex items-start gap-2.5">
           <AlertTriangleIcon size={17} className="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
           <span>
@@ -291,6 +304,7 @@ export default function ForecastsPage({ sessionId }: { sessionId: string }) {
           {lastForecast.low === null && `Seulement ${lastForecast.error_count ?? 0} erreurs historiques à cette échéance. L’incertitude ne peut pas être chiffrée de façon fiable.`}
         </div>
       )}
+      {admin && <>
       <p className="text-sm"><strong>Modèle retenu :</strong> {d.chosen_reason}.</p>
       {d.by_horizon && Object.keys(d.by_horizon).length > 1 && (
         <ul className="muted small list-disc pl-5">
@@ -303,6 +317,7 @@ export default function ForecastsPage({ sessionId }: { sessionId: string }) {
             ))}
         </ul>
       )}
+      </>}
       {!d.tested && !noForecast && (
         <div className="box warn flex items-start gap-2.5">
           <AlertTriangleIcon size={17} className="mt-0.5 text-amber-600 dark:text-amber-400" />
@@ -312,7 +327,7 @@ export default function ForecastsPage({ sessionId }: { sessionId: string }) {
           </span>
         </div>
       )}
-      {!!d.evaluation?.length && (
+      {admin && !!d.evaluation?.length && (
         <section className="card space-y-2">
           <h3>Prévisions rejouées sur les années passées</h3>
           <p className="muted">À chaque date, le modèle est choisi avec les seules données disponibles alors.
@@ -329,7 +344,7 @@ export default function ForecastsPage({ sessionId }: { sessionId: string }) {
           </table></div>
         </section>
       )}
-      {d.scores.length > 0 && (
+      {admin && d.scores.length > 0 && (
         <div className="table-wrap">
           <p className="muted p-3">Comparaison à {lastForecast?.horizon ?? 2} ans sur les mêmes dates.
             Une alternative doit réduire l’erreur moyenne d’au moins 10 % et battre la référence sur au moins trois des quatre dernières dates.</p>
@@ -379,12 +394,12 @@ export default function ForecastsPage({ sessionId }: { sessionId: string }) {
           </span>
         </div>
       )}
-      <p className="muted small">
+      {admin ? <p className="muted small">
         Intervalle tiré des erreurs de la procédure complète (au moins 8 au même horizon, sinon « non estimable ») :
         indicatif, pas calibré. Aucune probabilité n'est annoncée. Une part reste comprise entre 0 et 100 %.
-      </p>
+      </p> : <p className="muted small">La fourchette reflète les écarts observés lors des prévisions passées. Les résultats réels peuvent en sortir.</p>}
       </>}
-      <ul className="small muted">{d.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+      {admin && <ul className="small muted">{d.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
       {d.keywords?.keywords && (
         <>
           <h2>Mots-clés{last ? ` · années complètes jusqu’en ${last.year}` : ""}</h2>

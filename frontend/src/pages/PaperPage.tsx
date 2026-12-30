@@ -1,3 +1,4 @@
+import { useAdmin } from "../role";
 import { Link, useParams } from "react-router-dom";
 import { api, type Claim, type PaperDetail, type Rejection } from "../api";
 import { AccessBadge, Badge, ErrorBox, KindBadge, Loading, Refs } from "../components";
@@ -26,6 +27,7 @@ function reasonLabel(reason: string): string {
 }
 
 function ClaimItem({ c }: { c: Claim }) {
+  const admin = useAdmin();
   return (
     <li className="claim list-none rounded-xl border border-slate-200/75 bg-slate-50/70 p-4 transition hover:border-brand-200/80 dark:border-[#22352e] dark:bg-[#0f1815]/85 dark:hover:border-brand-400/35">
       <p className="leading-relaxed text-ink dark:text-ink-dark">
@@ -35,8 +37,11 @@ function ClaimItem({ c }: { c: Claim }) {
           {c.repaired_from && <Badge>complété</Badge>}
         </span>
       </p>
-      {c.quotes.map((q, i) => <blockquote key={i}>« {q} »</blockquote>)}
-      <div className="mt-2"><Refs ids={c.chunk_ids} /></div>
+      <details open={admin} className="mt-2 text-sm">
+        <summary className="text-brand-600 dark:text-brand-300">Voir les extraits de l’article</summary>
+        {c.quotes.map((q, i) => <blockquote key={i}>« {q} »</blockquote>)}
+        {admin && <div className="mt-2"><Refs ids={c.chunk_ids} /></div>}
+      </details>
     </li>
   );
 }
@@ -68,7 +73,7 @@ function Header({ p, children }: { p: PaperDetail; children?: React.ReactNode })
     <div className="card relative overflow-hidden">
       <div className="brand-accent-bar absolute inset-x-0 top-0 h-1" aria-hidden="true" />
       <div className="flex flex-wrap gap-2 pt-1">
-        {p.cited_by_count !== undefined && (
+        {p.cited_by_count != null && (
           <Badge tone="good">{p.cited_by_count.toLocaleString("fr-FR")} citation{p.cited_by_count > 1 ? "s" : ""}</Badge>
         )}
         {p.type && <Badge>{p.type}</Badge>}
@@ -107,6 +112,7 @@ function Abstract({ text }: { text: string | null }) {
 }
 
 export default function PaperPage({ sessionId }: { sessionId: string }) {
+  const admin = useAdmin();
   const { paperId = "" } = useParams();
   const { data, error, loading } = useApi(() => api.analysis(paperId, sessionId), [paperId, sessionId]);
   if (loading) return <Loading what="Chargement de l'article" />;
@@ -131,11 +137,11 @@ export default function PaperPage({ sessionId }: { sessionId: string }) {
           <InfoIcon size={18} className="mt-0.5 text-brand-600 dark:text-brand-400" />
           <div>
             <strong>Pas encore de fiche pour cet article.</strong>
-            <p className="muted mt-1">
+            {admin && <p className="muted mt-1">
               La fiche (objectif, méthode, résultats, limites, chaque point vérifié contre le texte) se génère dans
               l'onglet <Link to={`/sessions/${sessionId}/pipeline`}>« Traitements »</Link>, au plus 20 articles par
               traitement à cause des quotas gratuits du LLM.
-            </p>
+            </p>}
           </div>
         </div>
       </section>
@@ -169,12 +175,13 @@ export default function PaperPage({ sessionId }: { sessionId: string }) {
           <span>{f.warning}</span>
         </div>
       )}
-      <Abstract text={paper.abstract} />
+      {admin ? <Abstract text={paper.abstract} /> :
+        <details className="box"><summary>Lire le résumé original</summary><Abstract text={paper.abstract} /></details>}
       <h2 className="mb-0">Fiche de l'article</h2>
 
-      {filled.map((x) => <Field key={x.key} label={x.label} items={x.items} rejected={x.rejected} />)}
+      {filled.map((x) => <Field key={x.key} label={x.label} items={x.items} rejected={admin ? x.rejected : []} />)}
 
-      {empty.length > 0 && (
+      {admin && empty.length > 0 && (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white/60 p-5 text-sm dark:border-[#2a3f37] dark:bg-panel-dark/50">
           <p className="font-medium text-slate-700 dark:text-[#c7d9d2]">
             Non renseigné : {empty.map((x) => x.label.split(" (")[0]).join(", ")}
@@ -198,10 +205,11 @@ export default function PaperPage({ sessionId }: { sessionId: string }) {
         </div>
       )}
 
-      <p className="text-xs text-slate-400 dark:text-[#6f8980]">
+      {!admin && !total && <p className="box">Aucun point n’a pu être confirmé à partir du texte disponible.</p>}
+      {admin && <p className="text-xs text-slate-400 dark:text-[#6f8980]">
         Version {data!.fiches_version} · rédaction {f.model} ({f.prompt_version}) · relecture {f.critic_model ?? "aucune"}.
         Chaque citation a été retrouvée dans le texte source par le code.
-      </p>
+      </p>}
     </section>
   );
 }

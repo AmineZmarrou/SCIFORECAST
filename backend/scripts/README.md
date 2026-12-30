@@ -33,3 +33,4 @@ Outils ponctuels, lancés depuis `backend/` avec le Python du projet (`.venv\Scr
 | `migrate_qdrant.py`, `compare_qdrant.py` | copie de l'index local vers le serveur Qdrant, et vérification |
 | `ha_check.ps1` | test de haute disponibilité des deux orchestrateurs |
 | `api_probe.py` | appels de contrôle à l'API |
+| `configure_smtp.py` | configuration des e-mails de compte depuis [Configurer-emails.cmd](../../Configurer-emails.cmd) sous Windows |

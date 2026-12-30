@@ -1,5 +1,6 @@
 # Secrets
 .env
+.env.smtp-*
 
 # Python
 __pycache__/
@@ -19,7 +20,7 @@ backend/data/
 Thumbs.db
 .DS_Store
 
-# Journaux d'exécution
+# Journaux
 *.log
 
 # Frontend
