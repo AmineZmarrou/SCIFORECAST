@@ -197,7 +197,9 @@ Verdict:
 Check each claim against these frequent errors; any of them means "partial":
 1. a quantifier or hedge of the quote ("usually", "mostly", "most", "least likely", "may") is dropped;
 2. a word adds information absent from the quotes (a plural for one item, a model family, an extra
-   task such as "detection", a more specific example such as "vehicles" for "systems");
+   task such as "detection", a more specific example such as "vehicles" for "systems"). Neutral
+   framing referring to the summarised paper itself ("The paper/review/authors note/review/propose...")
+   is acceptable when the quote is authored by the paper itself;
 3. the scope or subject shifts: one section presented as the whole paper's aim, the authors' own work
    presented as future work, two topics of the quote merged into one list;
 4. a cause or explanation links two facts that the quotes state separately, or a choice of the
@@ -387,7 +389,13 @@ def rewording_issue(claim: Claim) -> str | None:
     quotes = " ".join(claim.quotes)
     hedges = sorted({h.lower() for h in _HEDGES.findall(quotes)})
     if hedges and not _HEDGES.search(claim.statement):
-        return f"nuance supprimée : la citation dit « {', '.join(hedges)} »"
+        # Si « several » est précisé par une fraction exacte de la citation (ex. « 4/30 »), ce n'est pas une perte de nuance.
+        if hedges == ["several"] and re.search(r"\b\d+\s*/\s*\d+\b", quotes):
+            nums = re.findall(r"\b(\d+)\s*/\s*(\d+)\b", quotes)
+            if any(re.search(rf"\b{a}\s*/\s*{b}\b|\bof the {b}\b", claim.statement, re.I) for a, b in nums):
+                hedges = []
+        if hedges:
+            return f"nuance supprimée : la citation dit « {', '.join(hedges)} »"
     causal = _CAUSAL.findall(claim.statement)
     if causal and not _CAUSAL.search(quotes):
         return f"lien de cause ajouté : « {causal[0].lower()} » absent des citations"
@@ -530,6 +538,44 @@ def run_critic(content: FicheContent, critic: LLMClient) -> tuple[FicheContent, 
 
 # --- génération ---------------------------------------------------------------
 
+def _split_ellipsis_quotes(raw: dict, chunks_by_id: dict[str, Chunk]) -> dict:
+    """Découpe une citation jointe par « ... » en plusieurs extraits contigus si chacun figure mot pour mot
+    dans les fragments cités (sans dépasser MAX_QUOTES). Sinon la citation d'origine reste inchangée et
+    sera rejetée par verify_claim."""
+    def fix_item(item):
+        if not isinstance(item, dict):
+            return item
+        cids = [c for c in (item.get("chunk_ids") or []) if c in chunks_by_id]
+        quotes = item.get("quotes")
+        if not cids or not isinstance(quotes, list) or not any(isinstance(q, str) and _ELLIPSIS.search(q) for q in quotes):
+            return item
+        texts = [chunks_by_id[c].text for c in cids]
+        if len(texts) > 1:
+            texts.append(" ".join(texts))
+        expanded: list[str] = []
+        for q in quotes:
+            if not isinstance(q, str) or not _ELLIPSIS.search(q):
+                expanded.append(q)
+                continue
+            parts = [p.strip(" .,;:\"'") for p in _ELLIPSIS.split(q)]
+            parts = [p for p in parts if len(_norm(p)) >= MIN_QUOTE_CHARS]
+            if len(parts) < 2 or not all(match_quote(p, texts) for p in parts):
+                return item
+            expanded.extend(parts)
+        if len(expanded) > MAX_QUOTES:
+            return item
+        return {**item, "quotes": expanded}
+
+    out = dict(raw)
+    for field in SINGLE_FIELDS:
+        if out.get(field):
+            out[field] = fix_item(out[field])
+    for field in LIST_FIELDS:
+        if isinstance(out.get(field), list):
+            out[field] = [fix_item(it) for it in out[field]]
+    return out
+
+
 def generate_fiche(paper: Paper, chunks: list[Chunk], content_level: str, llm: LLMClient, index=None,
                    critic: LLMClient | None = None) -> Fiche:
     context = select_chunks(paper.openalex_id, chunks, index)
@@ -542,6 +588,8 @@ def generate_fiche(paper: Paper, chunks: list[Chunk], content_level: str, llm: L
         raw = parse_json(resp.content)
     except (ValueError, json.JSONDecodeError):
         raw = {}
+    if raw:
+        raw = _split_ellipsis_quotes(raw, by_id)
     content, rejected = verify_content(raw, by_id, all_by_id)
     if not raw:
         rejected.append(UnsupportedClaim(field="*", claim={"raw": resp.content[:500]}, reason="réponse non JSON"))

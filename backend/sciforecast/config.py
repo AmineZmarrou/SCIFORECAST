@@ -58,6 +58,11 @@ class Settings(BaseSettings):
     # Délai d'attente d'une étape longue confiée à un service (ingestion, fiches, synthèse : quotas gratuits lents).
     service_step_timeout_s: float = Field(3 * 3600, gt=0, validation_alias="SCIFORECAST_SERVICE_STEP_TIMEOUT_S")
 
+    # --- Message broker (RabbitMQ, optionnel) ---------------------------------------
+    broker_url: str | None = Field(None, validation_alias="SCIFORECAST_BROKER_URL")
+    broker_user: str = Field("guest", validation_alias="SCIFORECAST_BROKER_USER")
+    broker_password: str = Field("guest", validation_alias="SCIFORECAST_BROKER_PASSWORD")
+
     # --- LLM (API compatible OpenAI : Groq par défaut, Ollama possible) ---------
     # Ollama local : LLM_BASE_URL=http://localhost:11434/v1 et LLM_MODEL=qwen3:4b
     llm_base_url: str = "https://api.groq.com/openai/v1"

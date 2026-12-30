@@ -22,7 +22,7 @@ from .config import (
 )
 from .connectors.openalex import OpenAlexClient
 from .export import export_corpus
-from .models import AccessFilter, SearchFilters
+from .models import SearchFilters
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -37,8 +37,8 @@ def _parser() -> argparse.ArgumentParser:
     c.add_argument("--year-end", type=int, default=PILOT_YEAR_END)
     c.add_argument("--types", default=",".join(PILOT_TYPES), help="séparés par des virgules")
     c.add_argument("--languages", default=",".join(PILOT_LANGUAGES), help="séparés par des virgules")
-    c.add_argument("--access", choices=[a.value for a in AccessFilter], default=AccessFilter.ALL.value)
-    c.add_argument("--min-citations", type=int, default=None)
+    c.add_argument("--keywords", default="", help="séparés par des virgules ; au moins un doit apparaître")
+    c.add_argument("--min-citations", type=int, default=None, help="au moins 1 dans tous les cas")
     c.add_argument("--max-results", type=int, default=100)
     c.add_argument("--max-cost-usd", type=float, default=None, help="remplace MAX_COST_USD_PER_SESSION")
     c.add_argument("--no-cache", action="store_true")
@@ -48,6 +48,7 @@ def _parser() -> argparse.ArgumentParser:
     g.add_argument("--session", default=PILOT_SESSION_ID)
     g.add_argument("--limit", type=int, default=None, help="nombre d'articles (par rang)")
     g.add_argument("--force", action="store_true", help="tout retraiter au lieu de reprendre")
+    g.add_argument("--papers", type=_paper_list, default=None, help="seulement ces articles (W1,W2,…)")
 
     s = sub.add_parser("search", help="Recherche hybride dans les fragments indexés")
     s.add_argument("query")
@@ -57,12 +58,15 @@ def _parser() -> argparse.ArgumentParser:
     f.add_argument("--session", default=PILOT_SESSION_ID)
     f.add_argument("--limit", type=int, default=20)
     f.add_argument("--force", action="store_true", help="régénérer les fiches existantes")
+    f.add_argument("--papers", type=_paper_list, default=None, help="seulement ces articles (W1,W2,…)")
     f.add_argument("--reverify", action="store_true",
                    help="revérifier les fiches existantes sans rappeler le LLM")
 
     y = sub.add_parser("synthesis", help="J3 : thèmes, convergences, contradictions et synthèse")
     y.add_argument("--session", default=PILOT_SESSION_ID)
     y.add_argument("--fiches", default=None, help="version de fiches (défaut : REFERENCE_FICHES_VERSION)")
+    y.add_argument("--papers", type=_paper_list, default=None,
+                   help="synthèse des seuls articles choisis (W1,W2,…) ; défaut : toutes les fiches")
 
     tr = sub.add_parser("trends", help="J4 : séries normalisées, comparaison à la baseline, prévision")
     tr.add_argument("--year-start", type=int, default=2010)
@@ -90,6 +94,11 @@ def _parser() -> argparse.ArgumentParser:
     vf = sub.add_parser("verify", help="J5 : contrôle des preuves (références, rétractations, soutien textuel, F16)")
     vf.add_argument("--session", default=PILOT_SESSION_ID)
     vf.add_argument("--fiches", default=None, help="version de fiches (défaut : REFERENCE_FICHES_VERSION)")
+
+    pk = sub.add_parser("paper-keywords",
+                        help="Compléter les mots-clés OpenAlex des articles d'une session collectée avant leur ajout")
+    pk.add_argument("--session", required=True)
+    pk.add_argument("--force", action="store_true", help="redemander aussi les articles qui ont déjà leurs mots-clés")
 
     rp = sub.add_parser("report", help="J6 : rapport final de la session en PDF")
     rp.add_argument("--session", default=PILOT_SESSION_ID)
@@ -335,7 +344,7 @@ def _collect(args: argparse.Namespace, settings: Settings) -> int:
             year_end=args.year_end,
             types=[t for t in args.types.split(",") if t],
             languages=[lang for lang in args.languages.split(",") if lang],
-            access=AccessFilter(args.access),
+            keywords=[k for k in args.keywords.split(",") if k.strip()],
             min_citations=args.min_citations,
             max_results=args.max_results,
         )
@@ -363,7 +372,8 @@ def _collect(args: argparse.Namespace, settings: Settings) -> int:
     print(f"Session {s.id} : {s.status}")
     print(f"  Total OpenAlex : {s.stats.source_total_count} | bruts : {s.stats.raw_records} | "
           f"retenus : {s.stats.retained} | doublons : {s.stats.duplicates} | exclus : {s.stats.excluded}")
-    print(f"  Accès : {s.stats.by_access_status}")
+    print(f"  Sans résumé : {s.stats.no_abstract} | sans citation : {s.stats.no_citation} | hors sujet : "
+          f"{s.stats.off_topic} | arrêt : {s.stats.stop_reason}")
     print(f"  Coût : {s.cost_usd:.4f} $ (budget {budget:.4f} $) | pages : {s.stats.pages_fetched} "
           f"(cache : {s.stats.cache_hits})")
     for err in s.errors:
@@ -425,6 +435,8 @@ def main(argv: list[str] | None = None) -> int:
         return _networks(args, settings)
     if args.command == "verify":
         return _verify(args, settings)
+    if args.command == "paper-keywords":
+        return _paper_keywords(args, settings)
     return _collect(args, settings)
 
 
@@ -462,51 +474,94 @@ def _dense_embedder(settings: Settings):
     return FastEmbedDense(settings.embedding_model, settings.sciforecast_data_dir / "models")
 
 
-def _ingest(args: argparse.Namespace, settings: Settings) -> int:
-    from .documents.fetch import make_http_client
+def _paper_list(value: str) -> list[str]:
+    """« W1,W2 » -> ["W1", "W2"] (doublons retirés), identifiants OpenAlex vérifiés."""
+    import re
+
+    from .models import PAPER_ID_PATTERN
+
+    ids = list(dict.fromkeys(v.strip() for v in value.split(",") if v.strip()))
+    bad = [v for v in ids if not re.match(PAPER_ID_PATTERN, v)]
+    if bad or not ids:
+        raise argparse.ArgumentTypeError(f"identifiants d'articles invalides : {bad or value!r}")
+    return ids
+
+
+def run_ingest(settings: Settings, session_id: str, limit: int | None = None, force: bool = False,
+               should_stop=None, paper_ids: list[str] | None = None) -> int:
     from .documents.ingest import ingest_session, load_papers
 
-    corpus = settings.sciforecast_data_dir / "corpus" / args.session
+    corpus = settings.sciforecast_data_dir / "corpus" / session_id
     if not (corpus / "papers.json").exists():
         print(f"Session introuvable : {corpus}", file=sys.stderr)
         return 2
-    papers = sorted(load_papers(corpus), key=lambda p: p.rank)[: args.limit]
-    papers = _enrich_pdf_urls(papers, settings)
+    papers = sorted(load_papers(corpus), key=lambda p: p.rank)
+    # Sélection : seulement ces articles ; ceux déjà ingérés sont gardés de toute façon.
+    papers = [p for p in papers if p.openalex_id in set(paper_ids)] if paper_ids else papers[: limit]
+    print(f"Ingestion {session_id} : résumés uniquement, aucun PDF téléchargé")
+    if should_stop and should_stop():
+        print(f"Ingestion {session_id} annulée avant traitement : travail déjà fait conservé")
+        return 0
     index = _open_index(settings)
-    with make_http_client(settings.download_timeout_s) as http:
-        stats = ingest_session(
-            papers, settings.sciforecast_data_dir / "documents" / args.session,
-            settings.sciforecast_data_dir / "documents" / "pdf", http, index,
-            settings.download_max_mb, settings.chunk_chars, settings.chunk_overlap_chars, force=args.force,
-        )
-    print(f"Ingestion {args.session} : {stats}")
+    stats = ingest_session(
+        papers, settings.sciforecast_data_dir / "documents" / session_id,
+        None, None, index, settings.download_max_mb, settings.chunk_chars, settings.chunk_overlap_chars,
+        force=force, should_stop=should_stop, abstract_only=True,
+    )
+    if stats.get("cancelled"):
+        print(f"Ingestion {session_id} annulée : {stats}")
+    else:
+        print(f"Ingestion {session_id} : {stats}")
     print(f"  Fragments dans l'index : {index.count()}")
     return 0
 
 
-def _enrich_pdf_urls(papers, settings: Settings):
-    """Complète les liens PDF ouverts des articles collectés avant l'ajout du champ (corpus inchangé)."""
-    from .connectors.openalex import OpenAlexError
-    from .models import AccessStatus
+def _ingest(args: argparse.Namespace, settings: Settings) -> int:
+    return run_ingest(settings, args.session, limit=args.limit, force=args.force, paper_ids=args.papers)
 
-    missing = [p for p in papers if p.access_status is AccessStatus.FULL_TEXT and not p.oa_pdf_urls]
-    if not missing:
-        return papers
-    enriched = {}
+
+def _paper_keywords(args: argparse.Namespace, settings: Settings) -> int:
+    """Complète les mots-clés OpenAlex des articles d'une session collectée avant l'ajout du champ. Seul le champ
+    `keywords` de papers.json change ; un article en échec reste sans ce champ et sera redemandé au prochain essai."""
+    import os
+    import re
+
+    from .connectors.openalex import OpenAlexError
+
+    if not re.match(r"^\d{8}T\d{6}Z-[0-9a-f]{6}$", args.session):
+        print(f"Identifiant de session invalide : {args.session!r}", file=sys.stderr)
+        return 2
+    path = settings.sciforecast_data_dir / "corpus" / args.session / "papers.json"
+    if not path.exists():
+        print(f"Session introuvable : {path.parent}", file=sys.stderr)
+        return 2
+    papers = json.loads(path.read_text(encoding="utf-8"))
+    todo = [p["openalex_id"] for p in papers if args.force or "keywords" not in p]
+    if not todo:
+        print("Rien à faire : tous les articles ont déjà leurs mots-clés.")
+        return 0
+    found, failed = {}, 0
     with OpenAlexClient(
         base_url=settings.openalex_base_url,
         api_key=settings.openalex_api_key.get_secret_value() if settings.openalex_api_key else None,
         mailto=settings.openalex_mailto, timeout_s=settings.openalex_timeout_s,
         max_retries=settings.openalex_max_retries,
     ) as client:
-        for p in missing:
+        for pid in todo:
             try:
-                enriched[p.openalex_id] = client.get_oa_pdf_urls(p.openalex_id)
+                found[pid] = client.get_keywords(pid)
             except OpenAlexError as exc:
-                print(f"  Liens PDF non complétés pour {p.openalex_id} : {exc}", file=sys.stderr)
-    print(f"  Liens PDF ouverts complétés pour {len(enriched)} articles (consultations gratuites)")
-    return [p.model_copy(update={"oa_pdf_urls": enriched[p.openalex_id]}) if p.openalex_id in enriched else p
-            for p in papers]
+                failed += 1
+                print(f"  Mots-clés non obtenus pour {pid} : {exc}", file=sys.stderr)
+    for p in papers:
+        if p["openalex_id"] in found:
+            p["keywords"] = found[p["openalex_id"]]
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(papers, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+    print(f"Mots-clés complétés pour {len(found)} article(s) sur {len(todo)} (consultations gratuites)"
+          + (f" ; {failed} échec(s), relancez la commande" if failed else ""))
+    return 1 if failed else 0
 
 
 def _search(args: argparse.Namespace, settings: Settings) -> int:
@@ -520,7 +575,7 @@ def _search(args: argparse.Namespace, settings: Settings) -> int:
 
 def select_fiches(candidates: list[str], out, limit: int, force: bool = False, reverify: bool = False,
                   frozen: bool = False) -> list[str]:
-    """Articles à traiter, dans l'ordre des candidats (texte intégral d'abord, puis pertinence).
+    """Articles à traiter, dans l'ordre des candidats.
     `limit` compte les NOUVELLES fiches : chaque lancement passe aux articles suivants. Les fiches existantes
     dont la relecture a échoué sont reprises en plus. Session figée (auditée) : aucune nouvelle fiche."""
     from .analysis.fiche import Fiche
@@ -555,9 +610,11 @@ def _fiches(args: argparse.Namespace, settings: Settings) -> int:
     papers = {p.openalex_id: p for p in load_papers(corpus)}
     chunks = load_chunks(docs_dir)
     levels = {d.paper_id: d.content_level for d in load_documents(docs_dir)}
-    # Priorité aux articles en texte intégral, puis par rang de pertinence.
-    candidates = sorted((pid for pid in chunks if pid in papers),
-                        key=lambda pid: (levels.get(pid) != "full_text", papers[pid].rank))
+    candidates = sorted((pid for pid, parts in chunks.items() if pid in papers and levels.get(pid) == "abstract"
+                         and parts and all(c.content_level == "abstract" for c in parts)),
+                        key=lambda pid: papers[pid].rank)
+    if args.papers:  # sélection de l'utilisateur pour une synthèse
+        candidates = [pid for pid in candidates if pid in set(args.papers)]
 
     # Un dossier par version du prompt : les fiches d'une version auditée ne sont jamais écrasées.
     out = data / "fiches" / args.session / PROMPT_VERSION
@@ -566,6 +623,15 @@ def _fiches(args: argparse.Namespace, settings: Settings) -> int:
     # existantes sont seulement revues (relecture en échec à relancer, --reverify) ; --force les refait toutes.
     todo = select_fiches(candidates, out, args.limit, force=args.force, reverify=args.reverify,
                          frozen=args.session == PILOT_SESSION_ID)
+    if not todo and args.papers and not args.reverify:
+        # Sélection : toutes ses fiches existent déjà, ou les articles restants n'ont aucun texte.
+        missing = [pid for pid in args.papers if not (out / f"{pid}.json").exists()]
+        if missing:
+            print(f"{len(missing)} article(s) sélectionné(s) sans fiche possible (aucun texte) : {', '.join(missing)}",
+                  file=sys.stderr)
+        else:
+            print("Toutes les fiches des articles sélectionnés existent déjà.")
+        return 0
     if not todo and not args.reverify and args.session != PILOT_SESSION_ID:
         # Rien à faire : on dit pourquoi au lieu d'annoncer un traitement « terminé » sans fiche.
         without = [pid for pid in papers if not (out / f"{pid}.json").exists()]
@@ -573,9 +639,13 @@ def _fiches(args: argparse.Namespace, settings: Settings) -> int:
         not_ingested = [pid for pid in without if pid not in levels]
         print(f"Aucune nouvelle fiche possible : {len(without)} article(s) de la session sans fiche, dont "
               f"{len(not_ingested)} non ingéré(s) (relancez l'ingestion avec un nombre d'articles plus grand) et "
-              f"{len(no_text)} sans texte disponible (ni résumé ni texte intégral : aucune fiche possible).",
+              f"{len(no_text)} sans résumé exploitable (aucune fiche possible).",
               file=sys.stderr)
         return 3
+    from . import progress
+
+    report = progress.writer(data / "fiches" / args.session / progress.FILE)
+    report({"step": "fiches", "state": "running", "done": 0, "total": len(todo), "failures": 0})
     index = _search_index(settings)
     kept_total = proposed_total = failures = 0
     key = settings.llm_api_key.get_secret_value() if settings.llm_api_key else None
@@ -587,6 +657,9 @@ def _fiches(args: argparse.Namespace, settings: Settings) -> int:
             path = out / f"{pid}.json"
             if path.exists() and not args.force:
                 fiche = Fiche.model_validate_json(path.read_text(encoding="utf-8"))
+                if fiche.content_level != "abstract":
+                    print("Ancienne fiche sur texte intégral : créez une session sur résumés.", file=sys.stderr)
+                    return 2
                 changed = False
                 if args.reverify:
                     fiche, changed = reverify(fiche, chunks[pid]), True
@@ -608,21 +681,47 @@ def _fiches(args: argparse.Namespace, settings: Settings) -> int:
                 except LLMError as exc:
                     failures += 1
                     print(f"[{i}/{len(todo)}] {pid} : ÉCHEC LLM ({exc})", file=sys.stderr)
+                    report({"step": "fiches", "state": "running", "done": i, "total": len(todo),
+                            "failures": failures, "current": pid})
                     continue
+                if critic and fiche.critic_status == "done" and support_stats(fiche)[0] == 0 and fiche.unsupported:
+                    from .analysis.repair import safe_repair
+
+                    repaired, rep_err = safe_repair(fiche, chunks[pid], llm, critic)
+                    if rep_err is None and support_stats(repaired)[0] > 0:
+                        fiche = repaired
                 path.write_text(fiche.model_dump_json(indent=2), encoding="utf-8")
                 (out / f"{pid}.md").write_text(render_markdown(fiche), encoding="utf-8")
             kept, proposed = support_stats(fiche)
             kept_total += kept
             proposed_total += proposed
+            report({"step": "fiches", "state": "running", "done": i, "total": len(todo), "failures": failures,
+                    "current": pid})
             print(f"[{i}/{len(todo)}] {pid} ({fiche.content_level}, relecture {fiche.critic_status}) : "
                   f"{kept}/{proposed} affirmations conservées", flush=True)
 
     if critic:
         critic.close()
+    report({"step": "fiches", "state": "done", "done": len(todo), "total": len(todo), "failures": failures})
     rate = kept_total / proposed_total if proposed_total else 0.0
     print(f"Fiches : {len(todo) - failures}/{len(todo)} | affirmations conservées : {kept_total}/{proposed_total} "
           f"({rate:.0%}) | dossier : {out}")
     return 0 if failures == 0 else 1
+
+
+def _keep_previous_synthesis(out: Path) -> None:
+    """Une nouvelle synthèse (autre sélection) ne détruit pas la précédente : elle passe dans history/."""
+    if not (out / "synthesis.json").exists():
+        return
+    try:
+        stamp = json.loads((out / "synthesis.json").read_text(encoding="utf-8"))["generated_at"]
+    except (ValueError, KeyError):
+        stamp = "inconnue"
+    dest = out / "history" / "".join(ch if ch.isalnum() else "-" for ch in str(stamp))[:40]
+    dest.mkdir(parents=True, exist_ok=True)
+    for name in ("synthesis.json", "synthesis.md", "coverage.json"):
+        if (out / name).exists():
+            (out / name).replace(dest / name)
 
 
 def _synthesis(args: argparse.Namespace, settings: Settings) -> int:
@@ -630,7 +729,7 @@ def _synthesis(args: argparse.Namespace, settings: Settings) -> int:
     from .llm.client import LLMClient, LLMError
     from .synthesis.claims import load_claims
     from .synthesis.cluster import content_text, find_duplicates
-    from .synthesis.fusion import build_synthesis, coverage_trace, render_markdown, to_json
+    from .synthesis.fusion import SYNTHESIS_PASSES, build_synthesis, coverage_trace, render_markdown, to_json
 
     data = settings.sciforecast_data_dir
     version = args.fiches or REFERENCE_FICHES_VERSION
@@ -641,7 +740,27 @@ def _synthesis(args: argparse.Namespace, settings: Settings) -> int:
     if settings.llm_api_key is None or not settings.llm_critic_model:
         print("GROQ_API_KEY et un modèle relecteur sont nécessaires.", file=sys.stderr)
         return 2
-    claims = load_claims(fiches_dir)
+    from . import progress
+
+    report = progress.writer(data / "synthesis" / args.session / progress.FILE)
+    report({"step": "synthesis", "state": "running", "label": "doublons des affirmations", "done": 0, "total": 0})
+    from .synthesis.quality import finalize
+    records = json.loads((data / "corpus" / args.session / "papers.json").read_text(encoding="utf-8"))
+    abstracts = {p["openalex_id"]: p["abstract"] for p in records if p.get("abstract") and not p.get("is_retracted")}
+    claims = load_claims(fiches_dir, abstracts=abstracts)
+    if not args.papers and len({c.paper_id for c in claims}) < 2:
+        report({"step": "synthesis", "state": "failed", "label": "fiches insuffisantes", "done": 0, "total": 0})
+        print("Synthèse impossible : il faut deux articles avec des affirmations conservées.", file=sys.stderr)
+        return 2
+    if args.papers:  # synthèse des seuls articles choisis
+        claims = [c for c in claims if c.paper_id in set(args.papers)]
+        found = {c.paper_id for c in claims}
+        if len(found) < 2 or found != set(args.papers):
+            report({"step": "synthesis", "state": "failed", "label": "sélection insuffisante", "done": 0, "total": 0})
+            print(f"Synthèse impossible : {len(found)} article(s) sélectionné(s) sur {len(args.papers)} ont une "
+                  "fiche relue avec citations retrouvées. Relancez les fiches manquantes : "
+                  + ", ".join(sorted(set(args.papers) - found)), file=sys.stderr)
+            return 2
     embedder = _dense_embedder(settings)
     duplicates = find_duplicates(claims, embedder.embed_documents([content_text(c.statement) for c in claims]))
     key = settings.llm_api_key.get_secret_value()
@@ -652,16 +771,23 @@ def _synthesis(args: argparse.Namespace, settings: Settings) -> int:
                        settings.llm_max_retries) as critic:
             # synthesis-v4 : double relecture (Qwen puis le rédacteur), voir docs/J3/J3_regles_evaluation.md
             syn = build_synthesis(args.session, version, claims, duplicates, llm, critic, _profile(args),
-                                  second_checker=llm)
+                                  second_checker=llm,
+                                  on_progress=lambda p: report({"step": "synthesis", "state": "running", **p}))
+            finalize(syn, claims)
     except (LLMError, ValueError) as exc:
+        report({"step": "synthesis", "state": "failed", "label": "interrompue", "done": 0, "total": 0})
         print(f"Synthèse interrompue : {str(exc)[:200]}", file=sys.stderr)
         return 1
+    syn.selected_paper_ids = args.papers
     out = data / "synthesis" / args.session
     out.mkdir(parents=True, exist_ok=True)
+    _keep_previous_synthesis(out)
     (out / "synthesis.json").write_text(to_json(syn), encoding="utf-8")
     trace = coverage_trace(syn, claims)
     (out / "coverage.json").write_text(json.dumps(trace, ensure_ascii=False, indent=1), encoding="utf-8")
     (out / "synthesis.md").write_text(render_markdown(syn, {c.claim_id: c for c in claims}, trace), encoding="utf-8")
+    report({"step": "synthesis", "state": "done", "label": "terminée", "done": len(SYNTHESIS_PASSES),
+            "total": len(SYNTHESIS_PASSES)})
     n_rel = Counter(r.kind for r in [r for t in syn.themes for r in t.relations] + syn.cross_relations)
     print(f"Synthèse : {len(syn.themes)} thèmes, {syn.papers_in_themes}/{syn.papers_total} articles, "
           f"relations {dict(n_rel)} (dont entre thèmes {len(syn.cross_relations)}), hors thèmes "
@@ -677,7 +803,7 @@ def _synthesis(args: argparse.Namespace, settings: Settings) -> int:
 def _trends(args: argparse.Namespace, settings: Settings) -> int:
     from datetime import date
 
-    from .trends.models import BASELINE, backtest, choice_reason, forecast, score
+    from .trends.strict import from_points
     from .trends.series import collect_series
 
     today = date.today()
@@ -690,28 +816,13 @@ def _trends(args: argparse.Namespace, settings: Settings) -> int:
     ) as client:
         series = collect_series(client, args.year_start, year_end, today, _profile(args))
 
-    pts = series.complete_points()
-    years, shares = [p.year for p in pts], [p.share for p in pts]
-    first_usable = next((p.year for p in pts if p.counts["xai_in_ai"] >= 20), years[0])
-    years_m = [y for y in years if y >= first_usable]
-    shares_m = [v for y, v in zip(years, shares) if y >= first_usable]
-    cutoffs = [y for y in years_m if years_m[0] + 4 <= y <= years_m[-1] - 1]
-    results = backtest(years_m, shares_m, cutoffs, args.horizon)
-    scores = score(results)
-    best = next((s for s in scores if s.beats_baseline), None)
-    chosen = best.model if best else BASELINE
-    fc = forecast(years_m, shares_m, chosen, args.horizon, interval_cutoffs=cutoffs)
-    base_fc = forecast(years_m, shares_m, BASELINE, args.horizon, interval_cutoffs=cutoffs)
-
+    if not series.complete_points():
+        print("Aucune année complète dans la période : tendances impossibles.", file=sys.stderr)
+        return 1
     out = Path(args.out_dir) if getattr(args, "out_dir", None) else settings.sciforecast_data_dir / "trends"
     out.mkdir(parents=True, exist_ok=True)
-    report = {
-        "series": series.model_dump(mode="json"), "model_years": [years_m[0], years_m[-1]], "cutoffs": cutoffs,
-        "horizon": args.horizon, "backtests": [r.model_dump() for r in results],
-        "scores": [s.model_dump() for s in scores], "chosen_model": chosen,
-        "chosen_reason": choice_reason(chosen, best is not None, [years_m[0], years_m[-1]], cutoffs),
-        "forecast": [f.model_dump() for f in fc], "baseline_forecast": [f.model_dump() for f in base_fc],
-    }
+    raw = series.model_dump(mode="json")
+    report = {"series": raw, **from_points(raw["points"], args.horizon)}
     (out / "trends.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
 
     print(f"Série : {len(series.points)} années, coût {series.cost_usd:.4f} $")
@@ -721,21 +832,20 @@ def _trends(args: argparse.Namespace, settings: Settings) -> int:
         ch = f"{p.coverage_change:+.0%}" if p.coverage_change is not None else ""
         share = f"{p.share:.3%}" if p.share is not None else "-"
         print(f"{p.year:>5} {p.counts['xai']:>7} {p.counts['xai_in_ai']:>7} {p.counts['ai']:>8} {share:>7} {ch:>8}{flag}")
-    print(f"Modèles évalués sur {years_m[0]}-{years_m[-1]}, coupures {cutoffs}, horizon {args.horizon}")
-    for s in scores:
-        print(f"  {s.model:<12} MAE={s.mae:.5f} MAPE={s.mape:.1%} n={s.n} bat la baseline : {s.beats_baseline}")
-    print(f"Retenu : {report['chosen_reason']}")
-    for f in fc:
-        band = f"[{f.low:.3%} ; {f.high:.3%}]" if f.low is not None else "(intervalle non estimable)"
-        print(f"  {f.year} : part prévue {f.value:.3%} {band}")
+    print(report["chosen_reason"])
+    for f in report["forecast"]:
+        if f["year"] > today.year:
+            print(f"  {f['year']} : part prévue {f['value']:.3%} ({f['model']})")
     for n in series.notes:
         print(f"  Note : {n}")
     return 0
 
 
 def _keywords(args: argparse.Namespace, settings: Settings) -> int:
+    from datetime import date
+
     from .trends.keywords import (
-        PERIODS, compute_trends, declining, emerging, fetch_groups, undecided,
+        compute_trends, declining, emerging, fetch_groups, periods_for, undecided,
     )
 
     result = {}
@@ -747,7 +857,8 @@ def _keywords(args: argparse.Namespace, settings: Settings) -> int:
     ) as client:
         for dim, name in (("keywords.id", "keywords"), ("primary_topic.id", "topics")):
             profile = _profile(args)
-            periods = [fetch_groups(client, dim, a, b, profile) for a, b in PERIODS]
+            # Périodes ancrées sur la dernière année complète (2025 en 2026 : périodes du pilote J4).
+            periods = [fetch_groups(client, dim, a, b, profile) for a, b in periods_for(date.today().year - 1)]
             # mots-clés qui reformulent la requête ; sujets OpenAlex identiques au sujet étudié
             exclude = set(profile.excluded_keywords) if name == "keywords" else set(profile.excluded_topics)
             trends = compute_trends(periods, 0, len(periods) - 1, exclude=exclude)

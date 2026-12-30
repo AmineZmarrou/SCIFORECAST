@@ -54,6 +54,34 @@ def test_collect_series_one_grouped_request_per_series():
     assert "primary_topic.subfield.id:1702" in seen[1] and s.cost_usd == pytest.approx(0.004)
 
 
+@pytest.mark.parametrize(("today", "previous"), [
+    (date(2026, 12, 29), "2025-12-29"),
+    (date(2024, 2, 29), "2023-02-28"),
+])
+def test_current_year_compares_matching_dates_only(today, previous):
+    seen = []
+
+    def handler(req):
+        query = req.url.params["filter"]
+        seen.append(query)
+        num = "title_and_abstract.search" in query
+        if query.endswith(previous):
+            groups = [{"key": str(today.year - 1), "count": 30 if num else 100}]
+        else:
+            groups = [{"key": str(today.year - 1), "count": 40 if num else 110},
+                      {"key": str(today.year), "count": 32 if num else 200}]
+        return httpx.Response(200, json={"group_by": groups})
+
+    with OpenAlexClient(transport=httpx.MockTransport(handler), sleep=lambda s: None) as client:
+        s = collect_series(client, today.year-1, today.year, today=today)
+    assert all(q.endswith(f"to_publication_date:{today}") for q in seen[:4])
+    assert len(seen) == 6 and all(q.endswith(f"to_publication_date:{previous}") for q in seen[4:])
+    assert s.complete_points()[0].share == pytest.approx(40/110)
+    p = s.points[-1]
+    assert not p.complete and p.share == pytest.approx(32/200)
+    assert p.comparison.previous_subject == 30 and p.comparison.previous_total == 100
+
+
 # --- modèles ------------------------------------------------------------------------
 
 def test_models_on_exact_exponential():

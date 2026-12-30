@@ -45,7 +45,7 @@ def internal_cutoffs(hist_years: list[int], min_history: int) -> list[int]:
 
 
 def replay(years: list[int], values: list[float], cutoff: int, horizon: int,
-           min_history: int = MIN_HISTORY) -> tuple[Choice, list[Prediction]]:
+           min_history: int = MIN_HISTORY, *, current: bool = False) -> tuple[Choice, list[Prediction]]:
     series = dict(zip(years, values))
     hy = [y for y in years if y <= cutoff]
     hv = [series[y] for y in hy]
@@ -54,6 +54,20 @@ def replay(years: list[int], values: list[float], cutoff: int, horizon: int,
         return Choice(cutoff=cutoff, history_years=len(hy), predictable=False,
                       reason=f"{len(hy)} années d'historique, minimum {min_history} (F14) : pas de prévision"), []
     inner = internal_cutoffs(hy, min_history)
+    if current:
+        from .strict import project
+        if min_history != MIN_HISTORY:
+            raise ValueError("La procédure actuelle utilise un minimum fixe de cinq années")
+        result = project(tuple(hy), tuple(hv), horizon)
+        choice = Choice(cutoff=cutoff, history_years=len(hy), predictable=True,
+                        chosen_model=result["chosen_model"], reason=result["chosen_reason"],
+                        internal_cutoffs=result.get("comparison_cutoffs", []))
+        rows = [Prediction(method=method, model=f["model"], cutoff=cutoff, horizon=f["horizon"],
+                           target_year=f["year"], forecast=f["value"], observed=series[f["year"]],
+                           low=f["low"], high=f["high"])
+                for method, key in (("procedure", "forecast"), ("baseline", "baseline_forecast"))
+                for f in result[key] if f["year"] in targets]
+        return choice, rows
     scores = score(backtest(hy, hv, inner, horizon, min_history)) if inner else []
     best = next((s for s in scores if s.beats_baseline), None)
     chosen = best.model if best else BASELINE
@@ -64,13 +78,20 @@ def replay(years: list[int], values: list[float], cutoff: int, horizon: int,
                     internal_cutoffs=inner)
     preds = []
     for method, model in [("procedure", chosen), ("baseline", BASELINE)] + [(m, m) for m in MODELS]:
-        fc = forecast(hy, hv, model, horizon, interval_cutoffs=inner, min_history=min_history)
+        # min_errors=2 : protocole J5 tel qu'écrit avant le calcul (résultats publiés reproductibles)
+        fc = forecast(hy, hv, model, horizon, interval_cutoffs=inner, min_history=min_history,
+                      min_errors=2)
         for f in fc:
             if f.year in targets:
                 preds.append(Prediction(method=method, model=model, cutoff=cutoff, horizon=f.year - cutoff,
                                         target_year=f.year, forecast=f.value, observed=series[f.year],
                                         low=f.low, high=f.high))
     return choice, preds
+
+
+def evaluate_current(years: list[int], shares: list[float], horizon: int) -> list[dict]:
+    from .strict import project
+    return project(tuple(years), tuple(shares), horizon)["evaluation"]
 
 
 class MethodScore(BaseModel):

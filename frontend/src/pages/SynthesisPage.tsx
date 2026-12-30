@@ -1,5 +1,7 @@
+import { Link } from "react-router-dom";
 import { api, type Relation, type Sentence, type ThemeSynthesis } from "../api";
 import { Badge, ErrorBox, KIND_LABELS, Loading, Refs } from "../components";
+import { AlertTriangleIcon, ChevronDownIcon, InfoIcon, SparklesIcon } from "../icons";
 import { useApi } from "../useApi";
 
 // Session pilote : ses résultats ont été audités (docs/J3_rapport.md) ; les autres sessions ne le sont pas.
@@ -10,10 +12,24 @@ function Sentences({ title, items, showPapers = false }: { title: string; items:
   return (
     <>
       <h4>{title}</h4>
-      <ul>
+      <ul className="space-y-2 text-sm leading-relaxed text-ink/90 dark:text-ink-dark/90">
         {items.map((s, i) => (
           <li key={i}>
-            {s.text} {showPapers && <span className="muted small">({s.n_papers} articles)</span>} <Refs ids={s.claim_ids} />
+            {s.text}{" "}
+            {showPapers && <span className="muted text-xs">({s.n_papers} articles)</span>}{" "}
+            <Refs ids={s.claim_ids} />
+            {s.sources && Object.keys(s.sources).length > 0 && (
+              <details className="mt-1 text-sm">
+                <summary className="cursor-pointer text-brand-700 dark:text-brand-300">Voir les extraits des résumés</summary>
+                {Object.entries(s.sources).map(([id, quotes]) => (
+                  <div key={id} className="my-2 border-l-2 border-brand-300 pl-3">
+                    <span className="font-medium">{s.source_titles?.[id]}</span>{" "}
+                    <Refs ids={[id]} />
+                    {quotes.map((q, j) => <blockquote key={j} className="mt-1 italic">« {q} »</blockquote>)}
+                  </div>
+                ))}
+              </details>
+            )}
           </li>
         ))}
       </ul>
@@ -24,28 +40,46 @@ function Sentences({ title, items, showPapers = false }: { title: string; items:
 function RelationCard({ r }: { r: Relation }) {
   return (
     <div className={`relation ${r.kind}`}>
-      <p>
-        <Badge tone={r.kind === "contradiction" ? "bad" : "warn"}>{r.kind}</Badge> <strong>{r.topic}</strong>
-        {r.origin === "cross" && <span className="muted small"> · trouvée entre thèmes</span>}
+      <p className="flex flex-wrap items-center gap-2">
+        <Badge tone={r.kind === "contradiction" ? "bad" : "warn"}>{r.kind}</Badge>
+        <strong className="font-semibold text-ink dark:text-ink-dark">{r.topic}</strong>
+        {r.origin === "cross" && <span className="muted text-xs">· trouvée entre thèmes</span>}
       </p>
-      <p className="small">Côté A : <Refs ids={r.side_a} /> · Côté B : <Refs ids={r.side_b} /></p>
-      <p>{r.explanation}</p>
-      <p className="small"><strong>Conditions de comparabilité :</strong> {r.conditions || "non précisées"}</p>
-      <p className="small muted">Validation indépendante : {r.validation} — {r.validator_note}</p>
+      <p className="small mt-2">
+        <span className="font-medium">Côté A :</span> <Refs ids={r.side_a} />{" "}
+        <span className="muted mx-1">·</span>
+        <span className="font-medium">Côté B :</span> <Refs ids={r.side_b} />
+      </p>
+      <p className="mt-1.5 leading-relaxed">{r.explanation}</p>
+      <p className="small mt-1.5"><strong>Conditions de comparabilité :</strong> {r.conditions || "non précisées"}</p>
+      <p className="muted text-xs">Validation indépendante : {r.validation} — {r.validator_note}</p>
     </div>
   );
 }
 
 function Theme({ t, n }: { t: ThemeSynthesis; n: number }) {
-  const evidence = Object.entries(t.evidence).map(([k, v]) => `${v} ${KIND_LABELS[k] ?? k}`).join(", ");
+  const evidence = Object.entries(t.evidence).map(([k, v]) => `${v} ${KIND_LABELS[k] ?? k}`);
   return (
     <article className="card">
-      <h3>{n}. {t.theme.label}</h3>
-      <p className="muted"><em>{t.theme.definition}</em></p>
-      <p className="small">{t.n_papers} articles · {evidence}</p>
+      <div className="flex items-start gap-3 border-b border-slate-100 pb-3.5 dark:border-[#1e2f29]">
+        <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-brand-700 text-xs font-semibold text-white dark:bg-brand-500/20 dark:text-brand-300 dark:ring-1 dark:ring-brand-400/35">
+          {n}
+        </span>
+        <div className="min-w-0 flex-1">
+          <h3>{t.theme.label}</h3>
+          <p className="muted mt-1 text-sm italic">{t.theme.definition}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <Badge tone="brand">{t.n_papers} article{t.n_papers > 1 ? "s" : ""}</Badge>
+            {evidence.map((e) => <Badge key={e}>{e}</Badge>)}
+          </div>
+        </div>
+      </div>
       {!t.evidence.result && (
-        <p className="warn-text small">Ce thème ne repose sur aucun résultat rapporté : uniquement des jugements, des
-          anticipations ou des descriptions.</p>
+        <p className="muted mt-3 flex items-start gap-2 text-sm">
+          <InfoIcon size={15} className="mt-0.5 shrink-0" />
+          Les extraits retenus ici décrivent les travaux ou le point de vue des auteurs.
+          Aucun ne présente de résultat d’étude. Les articles peuvent en contenir ailleurs.
+        </p>
       )}
       <Sentences title="Synthèse" items={t.summary} />
       <Sentences title="Points partagés" items={t.shared_points} showPapers />
@@ -58,48 +92,102 @@ function Theme({ t, n }: { t: ThemeSynthesis; n: number }) {
 
 export default function SynthesisPage({ sessionId }: { sessionId: string }) {
   const { data, error, loading } = useApi(() => api.synthesis(sessionId), [sessionId]);
+  const titles = useApi(() => api.papers(sessionId, { limit: 500 }), [sessionId]);
   if (loading) return <Loading what="Chargement de la synthèse" />;
+  if (error?.status === 404)
+    return (
+      <div className="box flex items-start gap-3" role="status">
+        <SparklesIcon size={18} className="mt-0.5 text-brand-600 dark:text-brand-400" />
+        <div>
+          <strong>Pas encore de synthèse pour cette session.</strong>
+          <p className="muted mt-1">
+            Dans l'onglet <Link to={`/sessions/${sessionId}/papers`}>« Articles »</Link>, cochez de 2 à 20 articles,
+            puis cliquez sur « Générer la synthèse ». Les fiches manquantes sont générées d'abord.
+          </p>
+        </div>
+      </div>
+    );
   if (error) return <ErrorBox error={error} />;
   const s = data!.synthesis;
+  const byId = Object.fromEntries((titles.data?.items ?? []).map((p) => [p.openalex_id, p.title]));
+  const chosen = s.selected_paper_ids ?? [];
   const cov = data!.coverage ?? [];
   const cited = cov.filter((r) => r.status === "cité");
   return (
     <section className="space-y-4">
-      <p className="muted small">
-        {s.version} · fiches {s.fiches_version} · rédaction {s.writer_model} · validation {s.validator_model} ·{" "}
-        {new Date(s.generated_at).toLocaleString("fr-FR")}
-      </p>
-      <div className="box warn">
-        {sessionId === PILOT_SESSION
-          ? "Synthèse non validée : le critère T03 n'est pas atteint (fidélité 16/20 pour un seuil de 18, aucune divergence conservée)."
-          : "Synthèse produite automatiquement et non auditée : aucune personne n'a vérifié ses phrases."}{" "}
-        Chaque phrase renvoie aux affirmations des fiches (identifiants <code>article#rang</code>).
+      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-[#8ea59d]">
+        <Badge>{s.version}</Badge>
+        <span>fiches {s.fiches_version}</span>
+        <span>· rédaction {s.writer_model}</span>
+        <span>· validation {s.validator_model}</span>
+        <span>· {new Date(s.generated_at).toLocaleString("fr-FR")}</span>
       </div>
+      {chosen.length > 0 && (
+        <details className="group box" open={chosen.length <= 6}>
+          <summary className="flex items-center justify-between gap-3">
+            <span>
+              Synthèse des <strong className="text-ink dark:text-ink-dark">{chosen.length} articles sélectionnés</strong>
+            </span>
+            <ChevronDownIcon size={16} className="text-slate-400 transition group-open:rotate-180 dark:text-[#6f8980]" />
+          </summary>
+          <ul className="mt-2 space-y-1 text-sm">
+            {chosen.map((id) => (
+              <li key={id}><Link to={`/sessions/${sessionId}/papers/${id}`}>{byId[id] ?? id}</Link></li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {sessionId === PILOT_SESSION && (
+        <div className="box warn flex items-start gap-2.5">
+          <AlertTriangleIcon size={17} className="mt-0.5 text-amber-600 dark:text-amber-400" />
+          <span>Synthèse non validée : le critère T03 n'est pas atteint (fidélité 16/20 pour un seuil de 18, aucune divergence conservée).</span>
+        </div>
+      )}
       {cov.length > 0 && (
-        <details className="box [&_table]:mt-3">
-          <summary>Couverture : <strong>{cited.length} articles cités sur {cov.length}</strong></summary>
-          <table>
-            <thead><tr><th>Article</th><th>Affirmations</th><th>Citées</th><th>Statut</th></tr></thead>
-            <tbody>{cov.map((r) => (
-              <tr key={r.paper_id}><td><code>{r.paper_id}</code></td><td>{r.claims}</td><td>{r.cited}</td>
-                <td>{r.status}{r.reason && <span className="muted small"> : {r.reason}</span>}</td></tr>
-            ))}</tbody>
-          </table>
+        <details className="group box [&_table]:mt-3">
+          <summary className="flex items-center justify-between gap-3">
+            <span>
+              Couverture : <strong className="text-ink dark:text-ink-dark">{cited.length} articles cités sur {cov.length}</strong>
+            </span>
+            <ChevronDownIcon size={16} className="text-slate-400 transition group-open:rotate-180 dark:text-[#6f8980]" />
+          </summary>
+          <div className="overflow-x-auto">
+            <table>
+              <thead><tr><th>Article</th><th>Affirmations</th><th>Citées</th><th>Statut</th></tr></thead>
+              <tbody>{cov.map((r) => (
+                <tr key={r.paper_id}>
+                  <td><code className="ref">{r.paper_id}</code></td>
+                  <td className="tabular-nums">{r.claims}</td>
+                  <td className="tabular-nums">{r.cited}</td>
+                  <td>
+                    <Badge tone={r.status === "cité" ? "good" : "neutral"}>{r.status}</Badge>
+                    {r.reason && <span className="muted ml-1.5 text-xs">: {r.reason}</span>}
+                  </td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
         </details>
       )}
       {s.themes.length === 0 && (
-        <div className="box" role="status">
-          <strong>Aucun thème commun à au moins deux articles.</strong>
-          <p>
-            Un thème n'est gardé que si plusieurs articles en parlent. Avec peu de fiches, ou des articles sur des
-            sujets très différents, il n'y en a aucun. Générez plus de fiches (onglet « Traitements », jusqu'à 20),
-            ou lancez une recherche plus précise, puis relancez la synthèse.
-          </p>
+        <div className="box flex items-start gap-3" role="status">
+          <InfoIcon size={18} className="mt-0.5 text-brand-600 dark:text-brand-400" />
+          <div>
+            <strong>Aucun thème commun à au moins deux articles.</strong>
+            <p className="muted mt-1">
+              Un thème n'est gardé que si plusieurs articles en parlent. Avec peu d'articles, ou des articles sur
+              des sujets très différents, il n'y en a aucun. Sélectionnez plus d'articles, ou des articles plus
+              proches, puis générez une nouvelle synthèse.
+            </p>
+          </div>
         </div>
       )}
       {s.themes.map((t, i) => <Theme key={t.theme.theme_id} t={t} n={i + 1} />)}
       {s.cross_relations.length > 0 && (
-        <article className="card"><h3>Tensions entre thèmes</h3>{s.cross_relations.map((r, i) => <RelationCard key={i} r={r} />)}</article>
+        <article className="card">
+          <h3>Tensions entre thèmes</h3>
+          {s.cross_relations.map((r, i) => <RelationCard key={i} r={r} />)}
+        </article>
       )}
     </section>
   );

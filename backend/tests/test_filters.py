@@ -2,7 +2,7 @@ import pytest
 from pydantic import ValidationError
 
 from sciforecast.connectors.openalex import build_filter
-from sciforecast.models import AccessFilter, SearchFilters
+from sciforecast.models import SearchFilters
 
 
 def test_build_filter_pilot():
@@ -15,23 +15,37 @@ def test_build_filter_pilot():
     assert "is_paratext:false" in s
 
 
-@pytest.mark.parametrize(
-    ("access", "expected"),
-    [(AccessFilter.OPEN, "is_oa:true"), (AccessFilter.ABSTRACT, "has_abstract:true")],
-)
-def test_build_filter_access(access, expected):
-    s = build_filter(SearchFilters(query="xai", year_start=2020, year_end=2021, access=access))
-    assert expected in s
-
-
-def test_build_filter_access_all_adds_nothing():
+def test_mandatory_criteria_always_in_filter():
     s = build_filter(SearchFilters(query="xai", year_start=2020, year_end=2021))
-    assert "is_oa" not in s and "has_abstract" not in s
+    assert "has_abstract:true" in s and "cited_by_count:>0" in s and "is_oa" not in s
+
+
+def test_old_access_and_content_fields_are_ignored():
+    """Les sessions enregistrées avec l'ancien filtre d'accès restent lisibles."""
+    f = SearchFilters.model_validate({"query": "xai", "year_start": 2020, "year_end": 2021, "access": "open",
+                                      "content": "full_text"})
+    assert not hasattr(f, "access") and "is_oa" not in build_filter(f)
 
 
 def test_build_filter_min_citations_inclusive():
     s = build_filter(SearchFilters(query="xai", year_start=2020, year_end=2021, min_citations=5))
     assert "cited_by_count:>4" in s
+    assert "cited_by_count:>0" in build_filter(SearchFilters(query="xai", year_start=2020, year_end=2021,
+                                                             min_citations=0))
+
+
+def test_keywords_narrow_the_search():
+    f = SearchFilters(query='"graph neural network"', year_start=2020, year_end=2021,
+                      keywords=[" toxicity ", "solubility", "toxicity"])
+    assert f.keywords == ["toxicity", "solubility"]
+    assert ('title_and_abstract.search:("graph neural network") AND ("toxicity" OR "solubility")'
+            in build_filter(f))
+
+
+@pytest.mark.parametrize("bad", [["a,b"], ['x "y"'], ["(z)"], ["k"] * 9])
+def test_keywords_are_validated(bad):
+    with pytest.raises(ValidationError):
+        SearchFilters(query="xai", year_start=2020, year_end=2021, keywords=bad)
 
 
 def test_years_must_be_ordered():

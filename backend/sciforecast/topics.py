@@ -91,10 +91,11 @@ def infer_profile(client, session: dict) -> TopicProfile:
     - mots-clés exclus : ceux qui reformulent la requête (mêmes termes) ;
     - sujets exclus : sujets OpenAlex dont le nom contient un terme de la requête.
     Ces choix sont enregistrés avec le profil et rapportés dans les tendances."""
+    from .models import session_expression
     from .trends.series import BASE_FILTER
 
     f = session["filters"]
-    query = f["query"]
+    query = session_expression(f)  # mêmes résultats que la collecte, mots-clés compris
     base = f"title_and_abstract.search:{query},{BASE_FILTER},publication_year:{f['year_start']}-{f['year_end']}"
     sub = client._get("/works", {"filter": base, "group_by": "primary_topic.subfield.id"}).get("group_by") or []
     sub = [g for g in sub if str(g.get("key") or "").rstrip("/").rsplit("/", 1)[-1].isdigit()]
@@ -105,7 +106,7 @@ def infer_profile(client, session: dict) -> TopicProfile:
     terms = query_terms(query)
     excluded_topics = [str(g["key"]).rstrip("/").rsplit("/", 1)[-1] for g in topics
                        if any(t in str(g.get("key_display_name") or "").lower() for t in terms)]
-    domain = re.sub(r"\s+", " ", query.replace('"', "")).strip()[:80]
+    domain = re.sub(r"\s+", " ", f["query"].replace('"', "")).strip()[:80]
     return TopicProfile(
         slug="s-" + session["id"].lower(), query=query, domain_en=domain if len(domain) >= 2 else "the topic",
         domain_fr=domain if len(domain) >= 2 else "le sujet",

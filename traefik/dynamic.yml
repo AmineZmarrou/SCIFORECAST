@@ -6,8 +6,14 @@ http:
       entryPoints: [web]
       rule: "PathPrefix(`/`)"
       service: orchestrator
-      middlewares: [retry-other-instance]
+      middlewares: [rate-limit, retry-other-instance]
   middlewares:
+    # Limitation de débit (protection contre les rafales accidentelles ou abusives, compatible avec le suivi UI).
+    rate-limit:
+      rateLimit:
+        average: 50
+        burst: 100
+        period: 1s
     # Si une instance ne répond pas (connexion refusée, avant tout envoi de la requête), Traefik réessaie sur
     # l'autre. Pas de nouvelle tentative après une réponse : un traitement n'est donc jamais lancé deux fois.
     retry-other-instance:

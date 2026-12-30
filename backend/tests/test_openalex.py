@@ -206,7 +206,8 @@ def test_include_pulled_is_requested():
     with client_for(handler) as c:
         result = collect(FILTERS, c)
     assert seen["include_pulled"] == "true"
-    assert result.session.request_params == {"include_pulled": "true"}
+    assert result.session.request_params == {"include_pulled": "true",
+                                             "sort": "cited_by_count:desc,publication_date:desc"}
 
 
 def test_pulled_work_excluded_but_traced():
@@ -248,7 +249,8 @@ def test_t01_acceptance_on_mixed_corpus(tmp_path):
     dois = [p.doi for p in result.papers if p.doi]
     assert len(dois) == len(set(dois))
     assert all(p.access_status in AccessStatus for p in result.papers)
-    assert set(result.session.stats.by_access_status) == {"abstract_only", "metadata_only", "full_text"}
+    assert set(result.session.stats.by_access_status) == {"abstract_only", "full_text"}
+    assert "W200" not in {p.openalex_id for p in result.papers}  # sans résumé : écarté
 
     out = export_corpus(result, tmp_path)
     session = json.loads((out / "session.json").read_text(encoding="utf-8"))

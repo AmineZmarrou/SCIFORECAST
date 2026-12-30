@@ -31,7 +31,13 @@ MIN_COUNT = 30
 MIN_DECLINE_COUNT = 10  # travaux au départ pour parler de recul (petits sujets : 3 -> 0 n'est que du bruit)
 MIN_EXPECTED = 5
 QUERY_KEYWORDS = set(XAI.excluded_keywords)
-PERIODS = [(2018, 2020), (2021, 2022), (2023, 2024), (2025, 2025)]
+def periods_for(last_complete: int) -> list[tuple[int, int]]:
+    """Trois ans, deux ans, deux ans, puis la dernière année complète : mêmes durées chaque année."""
+    l = last_complete
+    return [(l - 7, l - 5), (l - 4, l - 3), (l - 2, l - 1), (l, l)]
+
+
+PERIODS = periods_for(2025)  # périodes du pilote J4 (calcul de décembre 2026)
 
 
 class GroupCount(BaseModel):
@@ -128,8 +134,10 @@ def compute_trends(periods: list[PeriodGroups], start_idx: int, end_idx: int,
     first, last = periods[start_idx], periods[end_idx]
     labels = {g.key: g.label for p in periods for g in p.groups}
     out = []
+    # Singulier et pluriel : « deep-neural-network » reformule « deep neural networks ».
+    excluded = {e.rstrip("s") for e in exclude}
     for key, label in labels.items():
-        if key in exclude:
+        if key in exclude or key.rstrip("s") in excluded:
             continue
         out.append(Trend(
             key=key, label=label,

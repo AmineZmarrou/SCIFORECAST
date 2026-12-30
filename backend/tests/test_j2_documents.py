@@ -142,18 +142,19 @@ def test_oversized_pdf_rejected(tmp_path):
     assert doc.retrieval_status == "failed" and "trop gros" in doc.retrieval_error
 
 
-def test_failed_download_without_abstract_is_none(tmp_path):
-    with http_for(lambda r: httpx.Response(404)) as http:
+def test_missing_abstract_never_triggers_download(tmp_path):
+    with http_for(lambda r: pytest.fail("Aucune requête sans résumé")) as http:
         doc, chunks = process_paper(make_paper(abstract=None), http, tmp_path, 25, 1200, 200)
     assert doc.content_level == "none" and chunks == []
 
 
-def test_process_paper_full_text(tmp_path):
-    pdf = make_pdf(tmp_path, [f"Introduction\n{FILLER * 3}", f"Results\n{FILLER * 3}"])
-    with http_for(lambda r: httpx.Response(200, content=pdf)) as http:
-        doc, chunks = process_paper(make_paper(), http, tmp_path / "pdf", 25, 1200, 200)
-    assert doc.content_level == "full_text" and doc.pages == 2
-    assert chunks and all(c.content_level == "full_text" for c in chunks)
+def test_process_paper_ignores_open_pdf_even_for_legacy_call(tmp_path):
+    paper = make_paper()
+    with http_for(lambda r: pytest.fail("Aucun téléchargement autorisé")) as http:
+        doc, chunks = process_paper(paper, http, tmp_path, 25, 1200, 200, abstract_only=False)
+    assert doc.content_level == "abstract" and doc.retrieval_status == "not_attempted"
+    assert [c.text for c in chunks] == [paper.abstract]
+    assert all(c.content_level == "abstract" for c in chunks)
 
 
 # --- index hybride (F07) -------------------------------------------------------
@@ -299,3 +300,84 @@ def test_ingest_with_smaller_limit_keeps_earlier_papers(tmp_path):
     assert stats["papers"] == 2 and idx.encoded == 5
     assert [d.paper_id for d in load_documents(tmp_path)] == ["W1", "W2", "W3", "W4", "W5"]
     assert set(load_chunks(tmp_path)) == {"W1", "W2", "W3", "W4", "W5"}
+
+
+def test_ingest_stops_when_cancelled(tmp_path):
+    from sciforecast.documents.ingest import load_documents
+
+    idx = CountingIndex()
+    checks = 0
+
+    def stop_after_two():
+        nonlocal checks
+        checks += 1
+        return checks > 2
+
+    stats = run_ingest(closed_papers(5), tmp_path, idx, should_stop=stop_after_two)
+    assert stats.get("cancelled") is True
+    assert idx.encoded == 2
+    assert [d.paper_id for d in load_documents(tmp_path)] == ["W1", "W2"]
+
+
+# --- mode « résumé seulement » choisi à la recherche -----------------------------------
+
+def open_papers(n):
+    return [make_paper(f"W{i}", access=AccessStatus.FULL_TEXT, rank=i, abstract=f"Abstract number {i} about SHAP.",
+                       oa_pdf_urls=[f"https://example.org/{i}.pdf"]) for i in range(1, n + 1)]
+
+
+def test_abstract_only_downloads_nothing(tmp_path):
+    from sciforecast.documents.ingest import load_chunks, load_documents
+
+    calls = []
+
+    def handler(req):
+        calls.append(str(req.url))
+        return httpx.Response(404)
+
+    papers = open_papers(2) + [make_paper("W9", access=AccessStatus.METADATA_ONLY, rank=9, abstract=None)]
+    with http_for(handler) as http:
+        from sciforecast.documents.ingest import ingest_session
+
+        stats = ingest_session(papers, tmp_path, tmp_path / "pdf", http, CountingIndex(), 25, 1200, 200,
+                               abstract_only=True)
+    assert calls == []                                              # aucun PDF demandé, même en accès ouvert
+    docs = {d.paper_id: d for d in load_documents(tmp_path)}
+    assert docs["W1"].content_level == "abstract" and docs["W1"].retrieval_status == "not_attempted"
+    assert docs["W9"].content_level == "none" and stats["mode"] == "résumé seulement"
+    assert [c.content_level for c in load_chunks(tmp_path)["W1"]] == ["abstract"]
+    assert "W9" not in load_chunks(tmp_path)
+
+
+def test_abstract_only_keeps_full_text_indexed_by_another_session(tmp_path):
+    from sciforecast.documents.ingest import ingest_session
+
+    from sciforecast.documents.models import Chunk
+
+    idx = CountingIndex()
+    idx.upsert([Chunk(chunk_id=f"W1:c{n:04d}", paper_id="W1", section="Results", content_level="full_text",
+                      text=f"full text part {n} about SHAP") for n in range(1, 4)])
+    with http_for(lambda r: httpx.Response(404)) as http:
+        ingest_session(open_papers(1), tmp_path, tmp_path / "pdf", http, idx, 25, 1200, 200, abstract_only=True)
+    assert idx.count("W1") == 3                                     # texte intégral de l'autre session intact
+    assert not idx.search("SHAP", paper_ids=["W1"])
+    with http_for(lambda r: httpx.Response(404)) as http:
+        ingest_session(open_papers(2)[1:], tmp_path / "b", tmp_path / "pdf", http, idx, 25, 1200, 200,
+                       abstract_only=True)
+    assert idx.count("W2") == 1                                     # article absent de l'index : résumé indexé
+    assert {h.chunk.paper_id for h in idx.search("SHAP")} == {"W2"}
+
+
+def test_ingest_replaces_cached_full_text_with_abstract(tmp_path):
+    from sciforecast.documents.ingest import load_chunks, load_documents
+    from sciforecast.documents.models import Chunk, DocumentRecord
+
+    old = DocumentRecord(paper_id="W1", content_level="full_text", retrieval_status="ok", retrieved_at=NOW)
+    chunk = Chunk(chunk_id="W1:c0001", paper_id="W1", section="Results",
+                  text="Archived text", content_level="full_text")
+    (tmp_path / "documents.jsonl").write_text(old.model_dump_json() + "\n", encoding="utf-8")
+    (tmp_path / "chunks.jsonl").write_text(chunk.model_dump_json() + "\n", encoding="utf-8")
+    papers = open_papers(1)
+    run_ingest(papers, tmp_path, CountingIndex())
+    assert [d.content_level for d in load_documents(tmp_path)] == ["abstract"]
+    assert [c.text for c in load_chunks(tmp_path)["W1"]] == [papers[0].abstract]

@@ -1,0 +1,29 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: orchestrator
+    static_configs:
+      - targets: ["api:8077", "api2:8077"]
+  - job_name: report
+    static_configs:
+      - targets: ["report:8090"]
+  - job_name: forecast
+    static_configs:
+      - targets: ["forecast:8091"]
+  - job_name: collection
+    static_configs:
+      - targets: ["collection:8092"]
+  - job_name: rag
+    static_configs:
+      - targets: ["rag:8093"]
+  - job_name: analysis
+    static_configs:
+      - targets: ["analysis:8094"]
+  - job_name: synthesis
+    static_configs:
+      - targets: ["synthesis:8095"]
+  - job_name: traefik
+    static_configs:
+      - targets: ["traefik:8080"]

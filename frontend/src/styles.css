@@ -1,100 +1,364 @@
 @import "tailwindcss";
 
+/* Mode sombre piloté par la classe .dark sur <html> (initialisée sans flash par /theme-init.js). */
+@custom-variant dark (&:where(.dark, .dark *));
+
 /* Thème : police système (aucune police externe : la politique de sécurité n'autorise que la même origine). */
 /* Charte SciForecast AI (règle 60-30-10) :
-   60 % surfaces : blanc #FFFFFF et blanc cassé #F7F9F8 ;
-   30 % structure : vert émeraude profond #114F3E (brand-700) et anthracite #1C2E29 (ink) ;
-   10 % accents : or ambré #D38B2E (accent-500), réservé aux actions principales et aux prévisions.
-   Contraste WCAG : texte blanc sur l'émeraude ; sur l'ambre, texte anthracite (jamais blanc). */
+   Clair :
+     60 % surfaces : blanc #FFFFFF et fond émeraude très pâle #F4F7F5 ;
+     30 % structure : vert émeraude profond #114F3E (brand-700) et anthracite #12211D (ink) ;
+     10 % accents : or ambré #D38B2E (accent-500), réservé aux actions principales et aux prévisions.
+   Sombre :
+     60 % surfaces : obsidienne émeraude #0B1210 et cartes #121C19 ;
+     30 % structure : émeraude lumineux #34A87E / #57CAA0 pour les liens, états actifs et courbes ;
+     10 % accents : ambre chaud #E5A042 (texte sombre #0D1714 pour un contraste WCAG AA+). */
 @theme {
   --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
-  --color-surface: #f7f9f8;
-  --color-ink: #1c2e29;
+  --color-surface: #f4f7f5;
+  --color-surface-dark: #0b1210;
+  --color-panel-dark: #121c19;
+  --color-panel-dark-hover: #172420;
+  --color-ink: #12211d;
+  --color-ink-dark: #e6f0ec;
   --color-brand-50: #eef6f2;
   --color-brand-100: #d6eadf;
   --color-brand-200: #a9d3bd;
+  --color-brand-300: #72ba99;
+  --color-brand-400: #45b188;
   --color-brand-500: #1f7a5c;
   --color-brand-600: #17624b;
   --color-brand-700: #114f3e;
   --color-brand-800: #0c3b2e;
+  --color-accent-50: #fdf7ec;
   --color-accent-100: #fbefd9;
+  --color-accent-200: #f5d8a2;
   --color-accent-300: #eebb5d;
+  --color-accent-400: #e5a042;
   --color-accent-500: #d38b2e;
   --color-accent-600: #b87521;
 }
 
 @layer base {
-  html { @apply bg-surface text-ink antialiased; }
-  body { @apply min-h-screen; }
-  a { @apply text-brand-600 hover:text-brand-800; }
-  code { @apply font-mono text-[0.82em]; }
-  h1 { @apply text-2xl font-semibold tracking-tight text-ink; }
-  h2 { @apply mt-8 mb-3 text-lg font-semibold text-brand-700; }
-  h3 { @apply text-base font-semibold text-ink; }
-  h4 { @apply mt-5 mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500; }
-  ul { @apply list-disc space-y-1.5 pl-5; }
-  table { @apply w-full text-sm; }
-  th { @apply bg-slate-50 px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-slate-500; }
-  td { @apply border-t border-slate-100 px-4 py-3 align-top; }
-  input, select { @apply rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm shadow-xs outline-none
-    transition focus:border-brand-500 focus:ring-4 focus:ring-brand-100; }
-  button { @apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-brand-700 px-4 py-2
-    text-sm font-medium text-white shadow-sm transition hover:bg-brand-800 disabled:cursor-not-allowed
-    disabled:opacity-40; }
-  details summary { @apply cursor-pointer select-none; }
+  html {
+    @apply bg-surface text-ink antialiased transition-colors duration-200;
+    @apply dark:bg-surface-dark dark:text-ink-dark;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  body {
+    @apply min-h-screen;
+    background-image:
+      radial-gradient(900px 420px at 8% -8%, rgba(31, 122, 92, 0.08), transparent 62%),
+      radial-gradient(760px 380px at 94% -4%, rgba(211, 139, 46, 0.07), transparent 58%);
+    background-attachment: fixed;
+  }
+
+  .dark body {
+    background-image:
+      radial-gradient(960px 460px at 10% -8%, rgba(52, 168, 126, 0.13), transparent 62%),
+      radial-gradient(820px 420px at 92% -4%, rgba(229, 160, 66, 0.09), transparent 58%);
+  }
+
+  a {
+    @apply text-brand-600 transition-colors hover:text-brand-800;
+    @apply dark:text-brand-400 dark:hover:text-brand-300;
+  }
+
+  code {
+    @apply font-mono text-[0.82em];
+  }
+
+  h1 {
+    @apply text-2xl font-semibold tracking-tight text-ink dark:text-ink-dark;
+  }
+
+  h2 {
+    @apply mt-8 mb-3 text-lg font-semibold tracking-tight text-brand-700 dark:text-brand-300;
+  }
+
+  h3 {
+    @apply text-base font-semibold tracking-tight text-ink dark:text-ink-dark;
+  }
+
+  h4 {
+    @apply mt-5 mb-2 text-[0.72rem] font-semibold uppercase tracking-wider text-slate-500 dark:text-emerald-200/60;
+  }
+
+  ul {
+    @apply list-disc space-y-1.5 pl-5;
+  }
+
+  table {
+    @apply w-full text-sm;
+  }
+
+  th {
+    @apply bg-slate-50/90 px-4 py-3 text-left text-[0.7rem] font-semibold uppercase tracking-wider text-slate-500;
+    @apply dark:bg-[#16231f] dark:text-emerald-100/65;
+  }
+
+  td {
+    @apply border-t border-slate-100 px-4 py-3 align-top text-ink/90;
+    @apply dark:border-[#1c2c27] dark:text-ink-dark/90;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]),
+  select {
+    @apply rounded-xl border border-slate-300/90 bg-white px-3.5 py-2 text-sm text-ink shadow-xs outline-none transition;
+    @apply placeholder:text-slate-400;
+    @apply focus:border-brand-500 focus:ring-4 focus:ring-brand-100/90;
+    @apply dark:border-[#283e36] dark:bg-[#0e1714] dark:text-ink-dark dark:placeholder:text-emerald-100/35;
+    @apply dark:focus:border-brand-400 dark:focus:ring-brand-400/20;
+  }
+
+  input[type="checkbox"],
+  input[type="radio"] {
+    @apply h-4 w-4 accent-brand-700 dark:accent-brand-400;
+  }
+
+  button {
+    @apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-brand-700 px-4 py-2
+      text-sm font-medium text-white shadow-sm transition active:scale-[0.98];
+    @apply hover:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-45 disabled:active:scale-100;
+    @apply focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-200;
+    @apply dark:bg-brand-500 dark:text-white dark:hover:bg-brand-600 dark:focus-visible:ring-brand-400/30;
+  }
+
+  details summary {
+    @apply cursor-pointer select-none;
+  }
+
+  /* Barres de défilement discrètes */
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(17, 79, 62, 0.22);
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(17, 79, 62, 0.38);
+    background-clip: content-box;
+  }
+  .dark ::-webkit-scrollbar-thumb {
+    background: rgba(114, 186, 153, 0.24);
+    background-clip: content-box;
+  }
+  .dark ::-webkit-scrollbar-thumb:hover {
+    background: rgba(114, 186, 153, 0.42);
+    background-clip: content-box;
+  }
 }
 
 @layer components {
-  /* Classes utilisées par toutes les pages : une seule définition, en Tailwind. */
-  .muted { @apply text-slate-500; }
-  .small { @apply text-sm; }
-  .warn-text { @apply text-amber-700; }
+  /* Animation d'apparition douce pour les écrans et cartes */
+  .page-enter {
+    animation: sciforecast-fade-up 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
 
-  .card { @apply rounded-2xl border border-slate-200 bg-white p-6 shadow-sm; }
-  .box { @apply my-4 rounded-xl border border-slate-200 bg-white px-5 py-4 text-sm shadow-xs; }
-  .box.warn { @apply border-amber-200 bg-amber-50 text-amber-900; }
-  .box.error { @apply border-rose-200 bg-rose-50 text-rose-900; }
-  .chart { @apply rounded-2xl border border-slate-200 bg-white p-4 shadow-sm; }
-  .table-wrap { @apply my-4 overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm; }
+  /* Classes sémantiques utilisées par toutes les pages */
+  .muted {
+    @apply text-slate-500 dark:text-[#8ea59d];
+  }
+  .small {
+    @apply text-sm;
+  }
+  .warn-text {
+    @apply text-amber-700 dark:text-amber-300;
+  }
 
-  .badge { @apply inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium
-    whitespace-nowrap text-slate-600 ring-1 ring-slate-200 ring-inset; }
-  .badge.good { @apply bg-emerald-50 text-emerald-700 ring-emerald-200; }
-  .badge.warn { @apply bg-amber-50 text-amber-700 ring-amber-200; }
-  .badge.bad { @apply bg-rose-50 text-rose-700 ring-rose-200; }
-  .badge.kind-result { @apply bg-blue-50 text-blue-700 ring-blue-200; }
-  .badge.kind-opinion { @apply bg-violet-50 text-violet-700 ring-violet-200; }
-  .badge.kind-prediction { @apply bg-amber-50 text-amber-700 ring-amber-200; }
-  .badge.kind-description { @apply bg-slate-100 text-slate-600; }
+  .card {
+    @apply rounded-2xl border border-slate-200/80 bg-white/95 p-6 shadow-[0_1px_2px_rgba(18,33,29,0.04),0_8px_24px_-16px_rgba(18,33,29,0.12)] transition-colors;
+    @apply dark:border-[#21332c] dark:bg-panel-dark/95 dark:shadow-[0_1px_0_rgba(255,255,255,0.03)_inset,0_14px_34px_-18px_rgba(0,0,0,0.65)];
+  }
 
-  .refs { @apply inline-flex flex-wrap gap-1 align-middle; }
-  .ref { @apply rounded-md bg-slate-100 px-1.5 py-0.5 text-[0.7rem] text-slate-500; }
+  .stat-card {
+    @apply relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white/95 px-5 py-4 shadow-[0_1px_2px_rgba(18,33,29,0.04)];
+    @apply dark:border-[#21332c] dark:bg-panel-dark/95 dark:shadow-[0_1px_0_rgba(255,255,255,0.03)_inset];
+  }
 
-  .relation { @apply my-3 rounded-xl border border-amber-200 bg-amber-50/60 p-4 text-sm; }
-  .relation.contradiction { @apply border-rose-200 bg-rose-50/60; }
-  .relation p { @apply my-1; }
+  .box {
+    @apply my-4 rounded-xl border border-slate-200/90 bg-white/90 px-5 py-4 text-sm text-ink/90 shadow-xs;
+    @apply dark:border-[#21332c] dark:bg-panel-dark dark:text-ink-dark/90;
+  }
+  .box.warn {
+    @apply border-amber-200/90 bg-amber-50/90 text-amber-950;
+    @apply dark:border-amber-500/30 dark:bg-amber-950/35 dark:text-amber-100;
+  }
+  .box.error {
+    @apply border-rose-200/90 bg-rose-50/90 text-rose-950;
+    @apply dark:border-rose-500/30 dark:bg-rose-950/35 dark:text-rose-100;
+  }
 
-  blockquote { @apply my-2 rounded-r-lg border-l-4 border-brand-100 bg-slate-50 px-3 py-2 text-sm italic text-slate-600; }
+  .chart {
+    @apply rounded-2xl border border-slate-200/80 bg-white/95 p-5 shadow-[0_1px_2px_rgba(18,33,29,0.04),0_8px_24px_-16px_rgba(18,33,29,0.12)];
+    @apply dark:border-[#21332c] dark:bg-panel-dark/95 dark:shadow-[0_1px_0_rgba(255,255,255,0.03)_inset,0_14px_34px_-18px_rgba(0,0,0,0.65)];
+  }
 
-  .form { @apply grid gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm md:grid-cols-3; }
-  .form label { @apply flex flex-col gap-1.5 text-sm font-medium text-slate-700; }
-  .form .wide { @apply md:col-span-3; }
-  .form fieldset { @apply flex flex-wrap gap-4 rounded-xl border border-slate-200 px-4 py-3; }
-  .form legend { @apply px-1 text-xs font-semibold uppercase tracking-wider text-slate-500; }
-  .form label.check { @apply flex-row items-center gap-2 font-normal; }
-  .actions { @apply flex items-center justify-end gap-4; }
+  .table-wrap {
+    @apply my-4 overflow-x-auto rounded-2xl border border-slate-200/80 bg-white/95 shadow-[0_1px_2px_rgba(18,33,29,0.04),0_8px_24px_-16px_rgba(18,33,29,0.12)];
+    @apply dark:border-[#21332c] dark:bg-panel-dark/95 dark:shadow-[0_1px_0_rgba(255,255,255,0.03)_inset,0_14px_34px_-18px_rgba(0,0,0,0.65)];
+  }
 
-  button.link { @apply bg-transparent p-0 text-brand-600 shadow-none hover:bg-transparent hover:text-brand-700
-    hover:underline; }
-  button.ghost { @apply bg-white text-brand-700 ring-1 ring-brand-200 ring-inset hover:bg-brand-50; }
-  /* Action principale (10 %) : ambre, texte anthracite pour le contraste. */
-  .btn-accent { @apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-accent-500 px-4 py-2
-    text-sm font-semibold text-ink shadow-sm transition hover:bg-accent-600 hover:text-ink
-    disabled:cursor-not-allowed disabled:opacity-40; }
+  .badge {
+    @apply inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium
+      whitespace-nowrap text-slate-600 ring-1 ring-slate-200/80 ring-inset;
+    @apply dark:bg-[#1a2924] dark:text-[#a8beb6] dark:ring-[#2a3f37];
+  }
+  .badge.brand {
+    @apply bg-brand-50 text-brand-700 ring-brand-200/80;
+    @apply dark:bg-brand-500/15 dark:text-brand-300 dark:ring-brand-400/30;
+  }
+  .badge.good {
+    @apply bg-emerald-50 text-emerald-700 ring-emerald-200/90;
+    @apply dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-400/30;
+  }
+  .badge.warn {
+    @apply bg-amber-50 text-amber-800 ring-amber-200/90;
+    @apply dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-400/30;
+  }
+  .badge.bad {
+    @apply bg-rose-50 text-rose-700 ring-rose-200/90;
+    @apply dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-400/30;
+  }
+  .badge.kind-result {
+    @apply bg-sky-50 text-sky-700 ring-sky-200/90;
+    @apply dark:bg-sky-500/15 dark:text-sky-300 dark:ring-sky-400/30;
+  }
+  .badge.kind-opinion {
+    @apply bg-violet-50 text-violet-700 ring-violet-200/90;
+    @apply dark:bg-violet-500/15 dark:text-violet-300 dark:ring-violet-400/30;
+  }
+  .badge.kind-prediction {
+    @apply bg-amber-50 text-amber-800 ring-amber-200/90;
+    @apply dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-400/30;
+  }
+  .badge.kind-description {
+    @apply bg-slate-100 text-slate-600 ring-slate-200/80;
+    @apply dark:bg-[#1a2924] dark:text-[#a8beb6] dark:ring-[#2a3f37];
+  }
 
-  .tabs { @apply flex gap-1 overflow-x-auto border-b border-slate-200; }
-  .tabs a { @apply -mb-px border-b-2 border-transparent px-3 py-2.5 text-sm font-medium whitespace-nowrap
-    text-slate-500 hover:text-slate-800; }
-  .tabs a.active { @apply border-brand-600 text-brand-700; }
+  .refs {
+    @apply inline-flex flex-wrap gap-1 align-middle;
+  }
+  .ref {
+    @apply rounded-md border border-slate-200/80 bg-slate-100/90 px-1.5 py-0.5 text-[0.7rem] font-medium text-slate-600;
+    @apply dark:border-[#2a3f37] dark:bg-[#182621] dark:text-[#9cb6ad];
+  }
+
+  .relation {
+    @apply my-3 rounded-xl border border-amber-200/90 bg-amber-50/60 p-4 text-sm;
+    @apply dark:border-amber-500/30 dark:bg-amber-950/25;
+  }
+  .relation.contradiction {
+    @apply border-rose-200/90 bg-rose-50/60;
+    @apply dark:border-rose-500/30 dark:bg-rose-950/25;
+  }
+  .relation p {
+    @apply my-1;
+  }
+
+  blockquote {
+    @apply my-2.5 rounded-r-xl border-l-4 border-brand-200 bg-brand-50/40 px-4 py-2.5 text-sm italic text-slate-700;
+    @apply dark:border-brand-400/50 dark:bg-[#16231e] dark:text-[#c7d9d2];
+  }
+
+  .form {
+    @apply grid gap-5 rounded-2xl border border-slate-200/80 bg-white/95 p-6 shadow-[0_1px_2px_rgba(18,33,29,0.04),0_8px_24px_-16px_rgba(18,33,29,0.12)] md:grid-cols-3;
+    @apply dark:border-[#21332c] dark:bg-panel-dark/95 dark:shadow-[0_1px_0_rgba(255,255,255,0.03)_inset,0_14px_34px_-18px_rgba(0,0,0,0.65)];
+  }
+  .form label {
+    @apply flex flex-col gap-1.5 text-sm font-medium text-slate-700 dark:text-[#c5d7d0];
+  }
+  .form .wide {
+    @apply md:col-span-3;
+  }
+  .form fieldset {
+    @apply flex flex-wrap gap-3 rounded-xl border border-slate-200/90 bg-slate-50/50 px-4 py-3.5;
+    @apply dark:border-[#22352e] dark:bg-[#0f1815]/80;
+  }
+  .form legend {
+    @apply px-1.5 text-[0.7rem] font-semibold uppercase tracking-wider text-slate-500 dark:text-emerald-200/60;
+  }
+  .form label.check {
+    @apply flex-row items-center gap-2.5 font-normal text-ink dark:text-ink-dark;
+  }
+  .actions {
+    @apply flex flex-wrap items-center justify-end gap-4 border-t border-slate-100 pt-4 dark:border-[#1e2f29];
+  }
+
+  button.link {
+    @apply rounded-md bg-transparent p-0 text-brand-600 shadow-none hover:bg-transparent hover:text-brand-800 hover:underline;
+    @apply dark:text-brand-400 dark:hover:text-brand-300;
+  }
+  button.ghost {
+    @apply bg-white text-brand-700 shadow-xs ring-1 ring-slate-200/90 ring-inset hover:bg-brand-50 hover:ring-brand-200;
+    @apply dark:bg-[#14201c] dark:text-[#d5e7e0] dark:ring-[#293e36] dark:hover:bg-[#1a2b25] dark:hover:ring-brand-400/40;
+  }
+
+  /* Action principale (10 %) : ambre chaud, texte sombre pour un contraste maximal. */
+  .btn-accent {
+    @apply inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-accent-500 px-4 py-2
+      text-sm font-semibold text-ink shadow-[0_1px_2px_rgba(18,33,29,0.08),0_6px_16px_-8px_rgba(211,139,46,0.65)]
+      transition active:scale-[0.98];
+    @apply hover:bg-accent-400 hover:text-ink disabled:cursor-not-allowed disabled:opacity-45 disabled:active:scale-100;
+    @apply focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent-200;
+    @apply dark:bg-accent-400 dark:text-[#0b1210] dark:hover:bg-accent-300 dark:hover:text-[#0b1210];
+    @apply dark:shadow-[0_1px_0_rgba(255,255,255,0.22)_inset,0_8px_20px_-10px_rgba(229,160,66,0.6)];
+    @apply dark:focus-visible:ring-accent-400/35;
+  }
+
+  .tabs {
+    @apply flex gap-1.5 overflow-x-auto border-b border-slate-200/90 dark:border-[#21332c];
+  }
+  .tabs a {
+    @apply -mb-px inline-flex items-center gap-2 rounded-t-xl border-b-2 border-transparent px-3.5 py-2.5 text-sm font-medium whitespace-nowrap text-slate-500 transition;
+    @apply hover:bg-slate-100/70 hover:text-ink;
+    @apply dark:text-[#8ea59d] dark:hover:bg-[#16231e] dark:hover:text-ink-dark;
+  }
+  .tabs a.active {
+    @apply border-brand-700 bg-brand-50/60 text-brand-700;
+    @apply dark:border-brand-400 dark:bg-brand-500/12 dark:text-brand-300;
+  }
+
+  .brand-accent-bar {
+    background: linear-gradient(90deg, #114f3e 0%, #1f7a5c 52%, #d38b2e 100%);
+  }
+  .dark .brand-accent-bar {
+    background: linear-gradient(90deg, #1f7a5c 0%, #45b188 52%, #e5a042 100%);
+  }
+
+  .theme-toggle {
+    @apply relative inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-slate-200/90 bg-white/80 p-0 text-slate-600 shadow-xs transition;
+    @apply hover:border-brand-200 hover:bg-brand-50/80 hover:text-brand-700;
+    @apply dark:border-[#283e36] dark:bg-[#14201c] dark:text-amber-300 dark:hover:border-accent-400/40 dark:hover:bg-[#1a2b25] dark:hover:text-amber-200;
+  }
+}
+
+@keyframes sciforecast-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-enter {
+    animation: none;
+  }
+  html {
+    transition: none;
+  }
 }

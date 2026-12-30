@@ -105,8 +105,10 @@ class Store:
         return self.data / "trends"
 
     def trends(self, session_id: str | None = None) -> dict:
-        return read_json(self.trends_dir(session_id) / "trends.json",
-                         "prévision (onglet « Traitements », étape « Tendances »)")
+        from ..trends.presentation import published_trends
+
+        return published_trends(read_json(self.trends_dir(session_id) / "trends.json",
+                                          "prévision (onglet « Traitements », étape « Tendances »)"))
 
     def keywords(self, session_id: str | None = None) -> dict | None:
         path = self.trends_dir(session_id) / "keywords.json"

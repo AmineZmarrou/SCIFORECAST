@@ -1,0 +1,125 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: report, namespace: sciforecast }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: report } }
+  template:
+    metadata: { labels: { app: report } }
+    spec:
+      containers:
+        - name: report
+          image: sciforecast-backend:local
+          command: ["uvicorn", "sciforecast.services.report:create_app", "--factory", "--host", "0.0.0.0", "--port", "8090"]
+          ports: [{ containerPort: 8090 }]
+          envFrom: [{ configMapRef: { name: sciforecast-config } }, { secretRef: { name: sciforecast-secrets } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: report, namespace: sciforecast }
+spec: { selector: { app: report }, ports: [{ port: 8090, targetPort: 8090 }] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: forecast, namespace: sciforecast }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: forecast } }
+  template:
+    metadata: { labels: { app: forecast } }
+    spec:
+      containers:
+        - name: forecast
+          image: sciforecast-backend:local
+          command: ["uvicorn", "sciforecast.services.forecast:create_app", "--factory", "--host", "0.0.0.0", "--port", "8091"]
+          ports: [{ containerPort: 8091 }]
+          envFrom: [{ configMapRef: { name: sciforecast-config } }, { secretRef: { name: sciforecast-secrets } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: forecast, namespace: sciforecast }
+spec: { selector: { app: forecast }, ports: [{ port: 8091, targetPort: 8091 }] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: collection, namespace: sciforecast }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: collection } }
+  template:
+    metadata: { labels: { app: collection } }
+    spec:
+      containers:
+        - name: collection
+          image: sciforecast-backend:local
+          command: ["uvicorn", "sciforecast.services.collection:create_app", "--factory", "--host", "0.0.0.0", "--port", "8092"]
+          ports: [{ containerPort: 8092 }]
+          envFrom: [{ configMapRef: { name: sciforecast-config } }, { secretRef: { name: sciforecast-secrets } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: collection, namespace: sciforecast }
+spec: { selector: { app: collection }, ports: [{ port: 8092, targetPort: 8092 }] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: rag, namespace: sciforecast }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: rag } }
+  template:
+    metadata: { labels: { app: rag } }
+    spec:
+      containers:
+        - name: rag
+          image: sciforecast-backend:local
+          command: ["uvicorn", "sciforecast.services.rag:create_app", "--factory", "--host", "0.0.0.0", "--port", "8093"]
+          ports: [{ containerPort: 8093 }]
+          envFrom: [{ configMapRef: { name: sciforecast-config } }, { secretRef: { name: sciforecast-secrets } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: rag, namespace: sciforecast }
+spec: { selector: { app: rag }, ports: [{ port: 8093, targetPort: 8093 }] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: analysis, namespace: sciforecast }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: analysis } }
+  template:
+    metadata: { labels: { app: analysis } }
+    spec:
+      containers:
+        - name: analysis
+          image: sciforecast-backend:local
+          command: ["uvicorn", "sciforecast.services.analysis:create_app", "--factory", "--host", "0.0.0.0", "--port", "8094"]
+          ports: [{ containerPort: 8094 }]
+          envFrom: [{ configMapRef: { name: sciforecast-config } }, { secretRef: { name: sciforecast-secrets } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: analysis, namespace: sciforecast }
+spec: { selector: { app: analysis }, ports: [{ port: 8094, targetPort: 8094 }] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: synthesis, namespace: sciforecast }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: synthesis } }
+  template:
+    metadata: { labels: { app: synthesis } }
+    spec:
+      containers:
+        - name: synthesis
+          image: sciforecast-backend:local
+          command: ["uvicorn", "sciforecast.services.synthesis:create_app", "--factory", "--host", "0.0.0.0", "--port", "8095"]
+          ports: [{ containerPort: 8095 }]
+          envFrom: [{ configMapRef: { name: sciforecast-config } }, { secretRef: { name: sciforecast-secrets } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: synthesis, namespace: sciforecast }
+spec: { selector: { app: synthesis }, ports: [{ port: 8095, targetPort: 8095 }] }

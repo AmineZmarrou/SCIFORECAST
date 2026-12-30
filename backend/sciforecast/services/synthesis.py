@@ -9,16 +9,21 @@ chemin de fichier ne vient de la requête.
 import threading
 
 from fastapi import HTTPException
-from pydantic import BaseModel, Field
+from typing import Annotated
+
+from pydantic import BaseModel, Field, StringConstraints
 
 from ..api.store import SESSION_RE
 from ..config import Settings, get_settings
+from ..models import MAX_SELECTION, PAPER_ID_PATTERN
 from ..runner import run_cli
 from .common import make_service
 
 
 class SynthesisRequest(BaseModel):
     fiches_version: str = Field(pattern=r"^fiche-v\d+$")
+    paper_ids: list[Annotated[str, StringConstraints(pattern=PAPER_ID_PATTERN)]] | None = Field(
+        None, min_length=2, max_length=MAX_SELECTION)
 
 
 def create_app(settings: Settings | None = None, step_runner=None):
@@ -32,6 +37,7 @@ def create_app(settings: Settings | None = None, step_runner=None):
         if not SESSION_RE.match(session_id):
             raise HTTPException(422, "identifiant de session invalide")
         argv = ["synthesis", "--session", session_id, "--fiches", req.fiches_version]
+        argv += ["--papers", ",".join(req.paper_ids)] if req.paper_ids else []
         profile = settings.sciforecast_data_dir / "topics" / f"{session_id}.json"
         if profile.is_file():
             argv += ["--topic", str(profile)]

@@ -23,6 +23,8 @@ import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from ..observability import REGISTRY, install_observability
+
 FAIL_MAX = 3
 RESET_S = 30.0
 TOKEN_HEADER = "X-Internal-Token"
@@ -53,11 +55,13 @@ class CircuitBreaker:
 
     def _success(self) -> None:
         self.failures, self.opened_at = 0, None
+        REGISTRY.set_breaker_state(self.name, "closed")
 
     def _failure(self) -> None:
         self.failures += 1
         if self.opened_at is not None or self.failures >= self.fail_max:
             self.opened_at = self.clock()
+        REGISTRY.set_breaker_state(self.name, self.state)
 
     async def call(self, fn: Callable, *args, **kwargs):
         state = self.state
@@ -148,4 +152,5 @@ def make_service(name: str, token: str | None) -> tuple[FastAPI, list]:
     def health() -> dict:
         return {"status": "ok", "service": name}
 
+    install_observability(app, name)
     return app, [Depends(internal_auth(token))]

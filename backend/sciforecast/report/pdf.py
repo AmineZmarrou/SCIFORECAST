@@ -20,6 +20,8 @@ from pathlib import Path
 
 import pymupdf
 
+from ..models import session_expression
+
 SESSION_RE = re.compile(r"^\d{8}T\d{6}Z-[0-9a-f]{6}$")
 QUOTE_MAX = 220
 FIELDS = [("objective", "Objectif"), ("method", "Méthode"), ("data_context", "Données / contexte"),
@@ -40,6 +42,7 @@ VALIDATION = {
     "synthesis-v4": ("non validée : T03 non atteint. Pilote, run 4 : 20/20 articles cités, fidélité 16/20 (relecture "
                      "par IA), aucune divergence conservée. Second corpus (federated learning) : 20/27 articles cités, "
                      "fidélité 15/20 pour un seuil de 18 (relecture humaine sans IA)"),
+    "synthesis-v6": "contrôles automatiques sur les résumés et leurs citations",
     "synthesis-v5": ("non validée : T03 non atteint (dernier essai, GNN et médicaments : 23/26 articles cités, "
                      "fidélité 17/20 pour un seuil de 18, relecture humaine ; aucun point partagé ni relation conservé)"),
 }
@@ -87,7 +90,10 @@ def load_inputs(data_dir: Path, session_id: str, fiches_version: str) -> dict:
     own = data_dir / "trends" / session_id  # tendances propres à la session (étape « Tendances » de l'API)
     trends_dir = own if (own / "trends.json").is_file() else data_dir / "trends"
     trends = _read(trends_dir / "trends.json")
-    if trends and trends.get("series", {}).get("query") != session["filters"]["query"]:
+    if trends:
+        from ..trends.presentation import published_trends
+        trends = published_trends(trends)
+    if trends and trends.get("series", {}).get("query") != session_expression(session["filters"]):
         trends = {**trends, "_other_query": True}
     profile = _read(trends_dir / "profile.json")
     return {
@@ -112,9 +118,16 @@ def load_inputs(data_dir: Path, session_id: str, fiches_version: str) -> dict:
 
 def _parameters(s: dict) -> str:
     f = s["filters"]
+    if s.get("rules_version", 1) >= 2:
+        criteria = [("Mots-clés", ", ".join(f.get("keywords") or []) or "aucun"),
+                    ("Critères obligatoires", "résumé valide et au moins 1 citation ; analyse sur les résumés"),
+                    ("Classement", "citations décroissantes, puis le plus récent"),
+                    ("Citations minimum", max(1, f.get("min_citations") or 0))]
+    else:
+        criteria = [("Accès demandé", f.get("access")),
+                    ("Citations minimum", f.get("min_citations") or "aucun seuil")]
     rows = [("Requête", f["query"]), ("Période", f"{f['year_start']}–{f['year_end']}"),
-            ("Types", ", ".join(f.get("types") or [])), ("Langues", ", ".join(f.get("languages") or [])),
-            ("Accès demandé", f.get("access")), ("Citations minimum", f.get("min_citations") or "aucun seuil"),
+            ("Types", ", ".join(f.get("types") or [])), ("Langues", ", ".join(f.get("languages") or [])), *criteria,
             ("Articles maximum", f.get("max_results")), ("Source interrogée", s.get("source")),
             ("Filtre exact envoyé", s.get("request_filter")), ("Paramètres supplémentaires",
              ", ".join(f"{k}={v}" for k, v in (s.get("request_params") or {}).items()) or "aucun"),
@@ -184,6 +197,8 @@ def _fiches(d: dict) -> str:
         out += (f"<h3>{e(f.get('title'))} ({e(f.get('year'))})</h3>"
                 f"<p class='muted'>{e(', '.join((f.get('authors') or [])[:5]))}{' et al.' if len(f.get('authors') or []) > 5 else ''}"
                 f" · DOI {e(f.get('doi') or 'non disponible')} · contenu analysé : {e(f.get('content_level'))}</p>")
+        review = {"done": "effectuée", "failed": "échec", "not_run": "non effectuée"}
+        out += f"<p>Relecture indépendante : {review.get(f.get('critic_status'), 'non confirmée')}.</p>"
         if f.get("warning"):
             out += f"<p class='status'>{e(f['warning'])}</p>"
         for key, label in FIELDS:
@@ -206,6 +221,9 @@ def _synthesis(d: dict) -> str:
     s = d["synthesis"]
     if not s:
         return out + "<p class='status'>La synthèse n'a pas encore été produite pour cette session.</p>"
+    if s.get("selected_paper_ids"):
+        out += (f"<p>Synthèse des <b>{len(s['selected_paper_ids'])} articles sélectionnés</b> : "
+                f"{e(', '.join(s['selected_paper_ids']))}.</p>")
     out += (f"<p class='status'>Version {e(s.get('version'))} : {e(status_of(s.get('version')))}.</p>"
             "<p class='muted'>Le nombre d'articles qui soutiennent un point mesure l'attention qu'il reçoit dans ce "
             "corpus, pas un consensus scientifique. Une « opinion » est un jugement d'auteurs, pas un résultat. "
@@ -236,32 +254,67 @@ def _trends(d: dict) -> str:
         return out + "<p class='status'>Les tendances n'ont pas encore été calculées.</p>" + _networks(d)
     if t.get("_other_query"):
         out += f"<p class='status'>Attention : tendances calculées pour une autre requête ({e(t['series']['query'])}).</p>"
-    start = (d["session"].get("filters") or {}).get("year_start") or 2017
-    pts = [p for p in t["series"]["points"] if p.get("share") is not None and p["year"] >= start]
+    pts = [p for p in t["series"]["points"] if p.get("share") is not None]
     prof = d.get("trend_profile")
     ref = (f"« {e(prof['reference_label'])} » (sous-discipline OpenAlex {e(prof['reference_subfield'])}, la plus "
            "fréquente parmi les travaux de la requête, choisie automatiquement)") if prof else "de référence"
     out += (f"<p>Indicateur : part des travaux du sujet dans la sous-discipline {ref} (normalisation de la "
             "couverture de la source). Il mesure l'activité de publication, ni l'adoption ni une causalité.</p>"
-            "<table><tr><th>Année</th><th>Travaux du sujet</th><th>Part</th><th>Remarque</th></tr>")
+            "<p>Le filtre des articles limite le corpus. Les tendances utilisent l’historique OpenAlex du sujet. "
+            "Seules les années complètes servent au calcul des prévisions.</p>"
+            "<table><tr><th>Année</th><th>Travaux du sujet dans la discipline</th><th>Part (discipline)</th><th>Part (total OpenAlex)</th><th>Remarque</th></tr>")
     for p in pts:
-        note = ("année incomplète" if not p["complete"] else "") + (" rupture de couverture" if p.get("coverage_break") else "")
-        out += f"<tr><td>{p['year']}</td><td>{e(p['counts'].get('xai'))}</td><td>{p['share'] * 100:.2f} %</td><td>{e(note)}</td></tr>"
+        flags = []
+        if not p["complete"]:
+            flags.append("année incomplète")
+        if p.get("coverage_break"):
+            flags.append("rupture de couverture")
+        if p.get("denominator_break"):
+            flags.append(f"dénominateur {p['denominator_change']:+.0%}")
+        share_all = f"{p['share_all'] * 100:.2f} %" if p.get("share_all") is not None else "—"
+        out += (f"<tr><td>{p['year']}</td><td>{e(p['counts'].get('xai_in_ai'))}</td>"
+                f"<td>{p['share'] * 100:.2f} %</td><td>{share_all}</td><td>{e(' ; '.join(flags))}</td></tr>")
     out += "</table><p><b>Modèles comparés à la baseline</b> (" + e(t.get("chosen_reason")) + ")</p><table>"
-    out += "<tr><th>Modèle</th><th>Erreur relative moyenne</th><th>Prévisions testées</th><th>Bat la baseline</th></tr>"
-    out += "".join(f"<tr><td>{e(s['model'])}</td><td>{s['mape'] * 100:.1f} %</td><td>{s['n']}</td>"
-                   f"<td>{'baseline' if s['model'] == 'naive' else ('oui' if s['beats_baseline'] else 'non')}</td></tr>"
-                   for s in t["scores"]) + "</table>"
-    out += "<table><tr><th>Année</th><th>Part prévue</th><th>Intervalle empirique 80 %</th></tr>" + "".join(
+    is_strict = t.get("policy") == "strict-v1"
+    if is_strict:
+        out += "<tr><th>Modèle</th><th>Erreur absolue moyenne (points)</th><th>Victoires / tests</th><th>Retenu (critère strict)</th></tr>"
+        out += "".join(
+            f"<tr><td>{e(s['model'])}</td><td>{s['mae'] * 100:.4f}</td><td>{e(s.get('wins', '—'))} / {e(s['n'])}</td>"
+            f"<td>{'baseline' if s['model'] == 'naive' else ('oui' if s.get('eligible') else 'non')}</td></tr>"
+            for s in t["scores"]) + "</table>"
+    else:
+        out += "<tr><th>Modèle</th><th>Erreur absolue moyenne (points)</th><th>Prévisions testées</th><th>Bat la baseline</th></tr>"
+        out += "".join(
+            f"<tr><td>{e(s['model'])}</td><td>{s['mae'] * 100:.4f}</td><td>{s['n']}</td>"
+            f"<td>{'baseline' if s['model'] == 'naive' else ('oui' if s['beats_baseline'] else 'non')}</td></tr>"
+            for s in t["scores"]) + "</table>"
+    out += ("<table><tr><th>Année</th><th>Part prévue</th><th>Intervalle empirique 80 %</th></tr>" + "".join(
         f"<tr><td>{f['year']}</td><td>{f['value'] * 100:.2f} %</td><td>"
         + (f"{f['low'] * 100:.2f} – {f['high'] * 100:.2f} %" if f.get("low") is not None else "non estimable") + "</td></tr>"
-        for f in t["forecast"]) + "</table>"
-    out += "<p class='muted'>Intervalle fondé sur très peu d'erreurs passées : indicatif, non calibré. Aucune probabilité n'est annoncée.</p>"
+        for f in t["forecast"]) + "</table>") if t["forecast"] else (
+        "<p class='status'>Aucune année future dans cet horizon. Actualisez les tendances.</p>" if t.get("chosen_model")
+        else "<p class='status'>Aucune prévision : historique trop court (moins de 5 années utilisables).</p>")
+    bias = next((f.get("bias") for f in t["forecast"] if f.get("bias")), None)
+    eval_rows = [r for r in (t.get("evaluation") or []) if r.get("method") == "procedure" and r.get("n")]
+    if bias:
+        out += ("<p class='status'>Sur les années testées, ce modèle a toujours "
+                + ("sous-estimé la part : valeur réelle plutôt dans le haut" if bias == "under"
+                   else "surestimé la part : valeur réelle plutôt dans le bas") + " de l'intervalle.</p>")
+    elif eval_rows:
+        out += ("<p class='muted'>Biais moyen de la procédure sur l’historique : "
+                + e(" ; ".join(f"{r['horizon']} an(s) : {r['bias'] * 100:+.2f} pt (n={r['n']})" for r in eval_rows))
+                + ".</p>")
+    if t["forecast"]:
+        out += "<p class='muted'>Intervalle empirique indicatif, uniquement à partir de huit erreurs historiques au même horizon. La couverture future reste inconnue.</p>"
     kw = (d["keywords"] or {}).get("keywords")
     if kw:
-        out += "<p><b>Mots-clés en forte hausse</b> : " + e(", ".join(
+        p_info = ""
+        if kw.get("periods"):
+            p0, p1 = kw["periods"][0], kw["periods"][-1]
+            p_info = f" (parts relatives : {p0['start']}–{p0['end']} vs {p1['start']}–{p1['end']})"
+        out += f"<p><b>Mots-clés en forte hausse{e(p_info)}</b> : " + e(", ".join(
             f"{k['label']} (×{k['growth']:.1f})" if k.get("growth") else f"{k['label']} (nouveau)" for k in kw["emerging"][:8]))
-        out += "</p><p><b>En recul</b> : " + e(", ".join(f"{k['label']} (×{k['decline']:.2f})" for k in kw["declining"][:8])) + "</p>"
+        out += "</p><p><b>En recul (part relative)</b> : " + e(", ".join(f"{k['label']} (×{k['decline']:.2f})" for k in kw["declining"][:8])) + "</p>"
     return out + _networks(d)
 
 
@@ -316,7 +369,7 @@ def _scenarios_and_limits(d: dict) -> str:
                     + "".join(f"<li>{e(i)}</li>" for i in s["indicators"]) + "</ul>")
     limits = [
         "Source unique : OpenAlex. Biais de sélection possible ; couverture variable selon les années.",
-        "Le statut « texte intégral » signifie qu'une copie ouverte est signalée ; certaines n'ont pas pu être téléchargées.",
+        "Les nouvelles analyses utilisent uniquement les résumés. La disponibilité d’une copie ouverte est une métadonnée.",
         "Les fiches et la synthèse sont produites par des modèles de langage puis contrôlées ; seules les versions "
         "marquées « validée » ont passé un audit humain.",
         "Les comptages sont ceux visibles aujourd'hui : la source révise ses données.",

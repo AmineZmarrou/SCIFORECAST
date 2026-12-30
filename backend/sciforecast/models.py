@@ -12,14 +12,6 @@ ALLOWED_TYPES = {
 }
 
 
-class AccessFilter(str, Enum):
-    """Filtre d'accès demandé par l'utilisateur."""
-
-    ALL = "all"            # tous les articles
-    OPEN = "open"          # accès ouvert uniquement
-    ABSTRACT = "abstract"  # au moins un résumé disponible
-
-
 class AccessStatus(str, Enum):
     """Disponibilité réelle du contenu (F03). Ne jamais confondre résumé et texte intégral."""
 
@@ -29,17 +21,56 @@ class AccessStatus(str, Enum):
     RETRIEVAL_FAILED = "retrieval_failed"  # réservé au téléchargement (J2)
 
 
-class SearchFilters(BaseModel):
-    """Paramètres d'une recherche (F01). Validés à la frontière d'entrée."""
+PAPER_ID_PATTERN = r"^W\d{1,12}$"
+MAX_SELECTION = 20  # articles d'une synthèse : au plus 20 fiches par traitement (quotas gratuits du LLM)
 
-    query: str = Field(min_length=2, max_length=500)
+
+def search_expression(query: str, keywords: list[str] | None = None) -> str:
+    """Expression envoyée à OpenAlex : le sujet, et au moins un des mots-clés s'il y en a."""
+    if not keywords:
+        return query
+    return f"({query}) AND (" + " OR ".join(f'"{k}"' for k in keywords) + ")"
+
+
+def session_expression(filters: dict) -> str:
+    """Même expression, à partir des filtres enregistrés d'une session (avec ou sans mots-clés)."""
+    return search_expression(filters["query"], filters.get("keywords"))
+
+
+class SearchFilters(BaseModel):
+    """Paramètres d'une recherche (F01). Validés à la frontière d'entrée. Les champs `access` et `content` des
+    anciennes sessions sont ignorés."""
+
+    query: str = Field(min_length=2, max_length=500)  # sujet de recherche
+    keywords: list[str] = Field(default_factory=list, max_length=8)  # au moins un doit apparaître
     year_start: int = Field(ge=1900, le=2100)
     year_end: int = Field(ge=1900, le=2100)
     types: list[str] = Field(default_factory=lambda: ["article", "preprint", "review"])
     languages: list[str] = Field(default_factory=lambda: ["en"])
-    access: AccessFilter = AccessFilter.ALL
-    min_citations: int | None = Field(default=None, ge=0)
-    max_results: int = Field(default=100, ge=1, le=2000)
+    min_citations: int | None = Field(default=None, ge=0)  # au moins 1 dans tous les cas
+    max_results: int = Field(default=100, ge=1, le=2000)  # articles VALIDES demandés
+
+    @property
+    def required_citations(self) -> int:
+        return max(1, self.min_citations or 0)
+
+    @property
+    def expression(self) -> str:
+        return search_expression(self.query, self.keywords)
+
+    @field_validator("keywords")
+    @classmethod
+    def _keywords_safe(cls, v: list[str]) -> list[str]:
+        out = []
+        for k in v:
+            k = " ".join(k.split())
+            if any(c in k for c in ',|"()'):
+                raise ValueError("un mot-clé ne doit contenir ni virgule, ni '|', ni guillemet, ni parenthèse")
+            if len(k) > 80:
+                raise ValueError("un mot-clé est limité à 80 caractères")
+            if k:
+                out.append(k)
+        return list(dict.fromkeys(out))
 
     @field_validator("query")
     @classmethod
@@ -70,6 +101,8 @@ class SearchFilters(BaseModel):
     def _years_ordered(self) -> "SearchFilters":
         if self.year_start > self.year_end:
             raise ValueError("year_start doit être inférieur ou égal à year_end")
+        if len(self.expression) > 500:
+            raise ValueError("requête et mots-clés trop longs (500 caractères au total)")
         return self
 
 
@@ -87,6 +120,8 @@ class Paper(BaseModel):
     authors: list[str] = Field(default_factory=list)
     cited_by_count: int = 0
     abstract: str | None = None
+    # Mots-clés attribués par OpenAlex à l'article (à ne pas confondre avec les mots-clés de la recherche).
+    keywords: list[str] = Field(default_factory=list)
 
     access_status: AccessStatus
     oa_status: str | None = None
@@ -104,7 +139,7 @@ class Paper(BaseModel):
     source: Literal["openalex"] = "openalex"
     source_ids: dict[str, str] = Field(default_factory=dict)
     related_versions: list[str] = Field(default_factory=list)  # prépublication <-> version publiée
-    rank: int  # rang de pertinence renvoyé par la source (1 = meilleur)
+    rank: int  # rang dans la session : citations décroissantes (version 1 : pertinence OpenAlex)
     retrieved_at: datetime
 
 
@@ -128,6 +163,12 @@ class CollectionStats(BaseModel):
     cache_hits: int = 0
     source_total_count: int | None = None
     by_access_status: dict[str, int] = Field(default_factory=dict)
+    # Règles version 2 : détail des exclusions et raison de l'arrêt.
+    target: int = 0
+    no_abstract: int = 0
+    no_citation: int = 0
+    off_topic: int = 0
+    stop_reason: Literal["target_reached", "exhausted", "budget", "cancelled", "error"] | None = None
 
 
 class ResearchSession(BaseModel):
@@ -136,6 +177,9 @@ class ResearchSession(BaseModel):
     id: str
     filters: SearchFilters
     source: Literal["openalex"] = "openalex"
+    # 1 : anciennes sessions (filtre d'accès, ordre de pertinence) ; 2 : résumé et citations obligatoires,
+    # classement par citations, analyse sur les résumés.
+    rules_version: int = 1
     request_filter: str  # filtre exact envoyé à OpenAlex (sans clé API)
     request_params: dict[str, str] = Field(default_factory=dict)  # autres paramètres de requête
     started_at: datetime

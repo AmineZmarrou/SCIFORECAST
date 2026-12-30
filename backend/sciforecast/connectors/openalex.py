@@ -8,8 +8,10 @@
 """
 
 import hashlib
+import html
 import json
 import logging
+import re
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -20,7 +22,7 @@ from typing import Any
 import httpx
 
 from ..dedup import normalize_doi
-from ..models import AccessFilter, AccessStatus, Paper, SearchFilters
+from ..models import AccessStatus, Paper, SearchFilters
 
 log = logging.getLogger(__name__)
 
@@ -28,7 +30,9 @@ MAX_PER_PAGE = 100  # maximum autorisé par OpenAlex
 RETRY_STATUS = {429, 500, 502, 503, 504}
 # OpenAlex masque par défaut les travaux rétractés ou retirés ("pulled"). On les demande
 # explicitement pour pouvoir les tracer (F04) ; la collecte les exclut ensuite de l'analyse.
-EXTRA_PARAMS = {"include_pulled": "true"}
+# Tri demandé à OpenAlex : les plus cités d'abord, le plus récent en cas d'égalité.
+SORT = "cited_by_count:desc,publication_date:desc"
+EXTRA_PARAMS = {"include_pulled": "true", "sort": SORT}
 
 
 class OpenAlexError(RuntimeError):
@@ -37,21 +41,46 @@ class OpenAlexError(RuntimeError):
 
 def build_filter(f: SearchFilters) -> str:
     parts = [
-        f"title_and_abstract.search:{f.query}",
+        f"title_and_abstract.search:{f.expression}",
         f"publication_year:{f.year_start}-{f.year_end}",
         "is_paratext:false",
+        # Obligatoires dans tous les cas, et revérifiés à la réception.
+        "has_abstract:true",
+        f"cited_by_count:>{f.required_citations - 1}",
     ]
     if f.types:
         parts.append("type:" + "|".join(f.types))
     if f.languages:
         parts.append("language:" + "|".join(f.languages))
-    if f.access is AccessFilter.OPEN:
-        parts.append("is_oa:true")
-    elif f.access is AccessFilter.ABSTRACT:
-        parts.append("has_abstract:true")
-    if f.min_citations:  # 0 ou None : pas de seuil
-        parts.append(f"cited_by_count:>{f.min_citations - 1}")
     return ",".join(parts)
+
+
+_BLOCK_TAG = re.compile(r"</?(?:jats:)?(?:p|br|sec|title)\b[^<>]{0,200}>", re.IGNORECASE)
+_INLINE_TAG = re.compile(r"</?(?:jats:)?(?:i|b|u|em|strong|sub|sup|italic|bold|span|scp|sc|inline-formula|tex-math|"
+                         r"math|mi|mn|mo|mrow|msub|msup|mml:[a-z]+)\b[^<>]{0,200}>", re.IGNORECASE)
+_HEADING = re.compile(r"^abstract\s*(?::|(?=(?:background|objectives?|purpose|introduction|motivation|context|aims?)\b))",
+                      re.IGNORECASE)
+_PLACEHOLDERS = {"", "abstract", "n a", "na", "none", "null", "not available", "unavailable", "not applicable",
+                 "no abstract", "abstract unavailable", "abstract not available", "no abstract available"}
+_PLACEHOLDER = re.compile(r"\b(no abstract|abstract (is )?(not (yet )?available|unavailable|not provided))\b")
+
+
+def clean_text(text: str | None) -> str:
+    """Balises HTML/JATS connues retirées, entités décodées, espaces normalisés (« p < 0.05 » est conservé)."""
+    text = html.unescape(text or "")
+    text = _INLINE_TAG.sub("", _BLOCK_TAG.sub(" ", text))
+    return " ".join(text.split())
+
+
+def valid_abstract(text: str | None) -> str | None:
+    """Résumé nettoyé, ou None s'il est absent, vide ou remplacé par un texte générique."""
+    cleaned = _HEADING.sub("", clean_text(text)).strip()
+    plain = " ".join(re.findall(r"[a-z0-9]+", cleaned.lower()))
+    if plain in _PLACEHOLDERS or (len(cleaned) < 160 and _PLACEHOLDER.search(plain)):
+        return None
+    if not any(c.isalpha() for c in cleaned):
+        return None
+    return cleaned
 
 
 def reconstruct_abstract(inverted: dict[str, list[int]] | None) -> str | None:
@@ -83,8 +112,14 @@ def oa_pdf_urls(work: dict[str, Any]) -> list[str]:
     return list(dict.fromkeys(u for u in urls if u))
 
 
+def work_keywords(work: dict[str, Any]) -> list[str]:
+    """Mots-clés qu'OpenAlex attribue à l'article, dans l'ordre de la source, sans doublon."""
+    names = (" ".join(str((k or {}).get("display_name") or "").split()) for k in work.get("keywords") or [])
+    return list(dict.fromkeys(n for n in names if n))
+
+
 def parse_work(work: dict[str, Any], rank: int, retrieved_at: datetime) -> Paper:
-    abstract = reconstruct_abstract(work.get("abstract_inverted_index"))
+    abstract = valid_abstract(reconstruct_abstract(work.get("abstract_inverted_index")))
     oa = work.get("open_access") or {}
     best = work.get("best_oa_location") or {}
     primary = work.get("primary_location") or {}
@@ -98,7 +133,7 @@ def parse_work(work: dict[str, Any], rank: int, retrieved_at: datetime) -> Paper
     return Paper(
         openalex_id=str(work["id"]).rsplit("/", 1)[-1],
         doi=doi,
-        title=(work.get("title") or work.get("display_name") or "").strip(),
+        title=clean_text(work.get("title") or work.get("display_name")),
         publication_year=int(work["publication_year"]),
         publication_date=work.get("publication_date"),
         type=wtype,
@@ -111,6 +146,7 @@ def parse_work(work: dict[str, Any], rank: int, retrieved_at: datetime) -> Paper
         ],
         cited_by_count=int(work.get("cited_by_count") or 0),
         abstract=abstract,
+        keywords=work_keywords(work),
         access_status=classify_access(work, abstract),
         oa_status=oa.get("oa_status"),
         oa_url=oa.get("oa_url"),
@@ -247,10 +283,18 @@ class OpenAlexClient:
             from_cache=from_cache,
         )
 
+    def autocomplete(self, entity: str, q: str) -> list[dict[str, Any]]:
+        """Complétion d'un début de saisie (gratuite chez OpenAlex), ex. entity="keywords"."""
+        return self._get(f"/autocomplete/{entity}", {"q": q}).get("results") or []
+
     def get_oa_pdf_urls(self, openalex_id: str) -> list[str]:
         """Consultation d'un article par identifiant (gratuite chez OpenAlex)."""
         work = self._get(f"/works/{openalex_id}", {"select": "id,best_oa_location,locations"})
         return oa_pdf_urls(work)
+
+    def get_keywords(self, openalex_id: str) -> list[str]:
+        """Mots-clés d'un article, consulté par identifiant (gratuit chez OpenAlex)."""
+        return work_keywords(self._get(f"/works/{openalex_id}", {"select": "id,keywords"}))
 
     def iter_pages(self, filter_str: str, per_page: int = MAX_PER_PAGE) -> Iterator[Page]:
         cursor: str | None = "*"

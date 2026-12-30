@@ -29,7 +29,8 @@ def data(tmp_path):
                                "stats": {"retained": 2}, "errors": []})
     write(c / "papers.json", [
         {"openalex_id": "W1", "rank": 1, "title": "A", "access_status": "full_text", "publication_year": 2021},
-        {"openalex_id": "W22", "rank": 2, "title": "B", "access_status": "abstract_only", "publication_year": 2020}])
+        {"openalex_id": "W22", "rank": 2, "title": "B", "access_status": "abstract_only", "publication_year": 2020,
+         "abstract": "We study graph models.", "authors": ["Ada Lovelace"], "venue": "J", "cited_by_count": 7}])
     write(tmp_path / "fiches" / SID / "fiche-v5" / "W1.json", {"paper_id": "W1", "content": {"results": []}})
     write(tmp_path / "synthesis" / SID / "synthesis.json", {"themes": [], "version": "synthesis-v2"})
     write(tmp_path / "trends" / "trends.json", {
@@ -66,7 +67,11 @@ def test_health_and_read_routes(data):
     p = c.get(f"/sessions/{SID}/papers", params={"access": "full_text"}).json()
     assert p["total"] == 1 and p["items"][0]["openalex_id"] == "W1"
     assert c.get("/papers/W1/analysis").json()["status"] == "disponible"
-    assert c.get("/papers/W22/analysis").json()["fiche"] is None
+    without = c.get("/papers/W22/analysis").json()
+    assert without["fiche"] is None
+    # Avant tout traitement, la page de l'article montre déjà son résumé.
+    assert without["paper"]["abstract"] == "We study graph models." and without["paper"]["cited_by_count"] == 7
+    assert without["paper"]["authors"] == ["Ada Lovelace"] and c.get("/papers/W1/analysis").json()["paper"]["abstract"] is None
     assert c.get(f"/sessions/{SID}/synthesis").json()["synthesis"]["version"] == "synthesis-v2"
     f = c.get(f"/sessions/{SID}/forecasts").json()
     assert f["same_query"] is True and f["chosen_model"] == "drift"

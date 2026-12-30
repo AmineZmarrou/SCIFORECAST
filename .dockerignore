@@ -10,3 +10,4 @@ backend/tests
 *.pdf
 **/node_modules
 frontend/dist
+frontend/e2e-out

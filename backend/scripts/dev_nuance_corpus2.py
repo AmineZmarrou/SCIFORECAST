@@ -1,4 +1,4 @@
-﻿import json, random, sys
+﻿import json, random
 from sciforecast.config import REPO_ROOT
 from sciforecast.synthesis.claims import load_claims
 from sciforecast.synthesis.fusion import nuance_violation

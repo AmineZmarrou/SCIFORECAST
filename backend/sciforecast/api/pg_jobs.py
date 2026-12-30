@@ -158,16 +158,31 @@ class PgJobRunner:
             got = lock_conn.execute(text("SELECT pg_try_advisory_lock(:k)"), {"k": self.lock_key}).scalar()
             lock_conn.commit()
         except Exception:
+            lock_conn.invalidate()
             lock_conn.close()
             raise
         if not got:
             lock_conn.close()
             raise RuntimeError("un traitement est déjà en cours")
-        job = Job(id=str(uuid.uuid4()), kind=kind, session_id=session_id, created_at=_now())
-        with self.engine.begin() as c:
-            c.execute(self.t.insert().values(**job.model_dump(), heartbeat_at=job.created_at))
-        control = PgJobControl(self, job.id)
-        stop_beat = threading.Event()
+        def release() -> None:
+            try:
+                lock_conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": self.lock_key})
+                lock_conn.commit()
+            except Exception:
+                lock_conn.invalidate()
+                raise
+            finally:
+                lock_conn.close()
+
+        try:
+            job = Job(id=str(uuid.uuid4()), kind=kind, session_id=session_id, created_at=_now())
+            with self.engine.begin() as c:
+                c.execute(self.t.insert().values(**job.model_dump(), heartbeat_at=job.created_at))
+            control = PgJobControl(self, job.id)
+            stop_beat = threading.Event()
+        except Exception:
+            release()
+            raise
 
         def beat() -> None:
             while not stop_beat.wait(self.heartbeat_s):
@@ -177,9 +192,9 @@ class PgJobRunner:
                     pass
 
         def run() -> None:
-            beater = threading.Thread(target=beat, daemon=True, name=f"beat-{job.id[:8]}")
-            beater.start()
             try:
+                beater = threading.Thread(target=beat, daemon=True, name=f"beat-{job.id[:8]}")
+                beater.start()
                 self._update(job.id, status="running", heartbeat_at=_now())
                 status, errors = work(control)
                 if control():
@@ -189,15 +204,17 @@ class PgJobRunner:
                 self._update(job.id, status="failed", errors=[f"{type(exc).__name__} : {str(exc)[:300]}"])
             finally:
                 stop_beat.set()
-                self._update(job.id, finished_at=_now(), heartbeat_at=_now())
                 try:
-                    lock_conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": self.lock_key})
-                    lock_conn.commit()
+                    self._update(job.id, finished_at=_now(), heartbeat_at=_now())
                 finally:
-                    lock_conn.close()
+                    release()
 
-        t = threading.Thread(target=run, name=f"job-{job.id[:8]}", daemon=True)
-        t.start()
+        try:
+            t = threading.Thread(target=run, name=f"job-{job.id[:8]}", daemon=True)
+            t.start()
+        except Exception:
+            release()
+            raise
         if wait:
             t.join()
         return self.get(job.id)

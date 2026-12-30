@@ -59,10 +59,19 @@ export interface Paper {
 export interface PapersPage {
   total: number; offset: number; limit: number; items: Paper[];
   session_total: number; with_fiche: number; years: [number, number] | null;
+  // Mots-clés OpenAlex communs à au moins deux des articles filtrés (absents des anciennes sessions).
+  keywords_available?: boolean; shared_keywords?: { keyword: string; count: number }[];
+}
+// Avant la synthèse : les articles choisis partagent-ils des mots-clés OpenAlex ? (indication, pas une certitude)
+export interface SelectionCheck {
+  verdict: "related" | "partial" | "broad" | "unrelated" | "unknown"; total: number; checked: number;
+  shared: { keyword: string; count: number; session_count?: number; broad?: boolean }[];
+  isolated: { openalex_id: string; title: string }[]; unchecked: { openalex_id: string; title: string }[];
+  session_total?: number; with_fiche?: number; descriptive?: { openalex_id: string; title: string }[];
 }
 export interface PapersQuery {
   access?: string; limit?: number; offset?: number; sort?: "rank" | "year" | "citations"; order?: "asc" | "desc";
-  year_min?: number; year_max?: number; has_fiche?: boolean; q?: string;
+  year_min?: number; year_max?: number; has_fiche?: boolean; q?: string; keyword?: string;
 }
 export interface Claim {
   statement: string; kind: string; chunk_ids: string[]; quotes: string[]; support?: string | null;
@@ -72,14 +81,25 @@ export interface Fiche {
   title: string; authors: string[]; year: number; doi: string | null; venue: string | null;
   access_status: string; content_level: string; warning: string | null; model: string; prompt_version: string;
   critic_model: string | null; unsupported?: Rejection[];
+  critic_status?: "done" | "failed" | "not_run";
   content: {
     objective: Claim | null; method: Claim | null; data_context: Claim | null;
     results: Claim[]; limitations: Claim[]; perspectives: Claim[];
   };
 }
 export interface Rejection { field: string; reason: string; claim: Record<string, unknown> }
-export interface Analysis { session_id: string; status: string; fiches_version: string | null; fiche: Fiche | null }
-export interface Sentence { text: string; claim_ids: string[]; n_papers: number }
+export interface PaperDetail {
+  openalex_id: string; doi: string | null; title: string; publication_year: number; access_status: string;
+  landing_page_url: string | null; abstract: string | null; authors?: string[]; venue: string | null;
+  cited_by_count?: number; type: string | null; is_retracted?: boolean; rank?: number;
+}
+export interface Analysis {
+  session_id: string; status: string; fiches_version: string | null; fiche: Fiche | null; paper: PaperDetail;
+}
+export interface Sentence {
+  text: string; claim_ids: string[]; n_papers: number;
+  sources?: Record<string, string[]>; source_titles?: Record<string, string>;
+}
 export interface Relation {
   kind: "contradiction" | "nuance"; topic: string; side_a: string[]; side_b: string[]; explanation: string;
   conditions: string; origin: string; validation: string | null; validator_note: string | null;
@@ -95,15 +115,30 @@ export interface SynthesisResponse {
   synthesis: {
     version: string; fiches_version: string; writer_model: string; validator_model: string; generated_at: string;
     topic_label?: string; themes: ThemeSynthesis[]; cross_relations: Relation[];
+    selected_paper_ids?: string[] | null;
   };
   coverage: CoverageRow[] | null;
 }
-export interface YearPoint { year: number; counts: Record<string, number>; share: number | null; complete: boolean; coverage_break: boolean }
-export interface ForecastPoint { year: number; value: number; low: number | null; high: number | null; model: string }
-export interface ModelScore { model: string; n: number; mae: number; mape: number; beats_baseline: boolean }
-export interface KeywordTrend { label: string; shares: Record<string, number | null>; status: string; end_count: number | null; growth: number | null; decline: number | null }
+export interface YearPoint {
+  year: number; counts: Record<string, number>; share: number | null; share_all?: number | null;
+  complete: boolean; coverage_break: boolean;
+  denominator_change?: number | null; denominator_break?: boolean;
+  comparison?: {until: string; previous_until: string; previous_subject: number; previous_total: number} | null;
+}
+export interface ForecastPoint {
+  horizon?: number; error_count?: number;
+  year: number; value: number; low: number | null; high: number | null; model: string;
+  bias?: "under" | "over" | null;  // sens commun de toutes les erreurs passées du modèle
+}
+export interface ModelScore { model: string; n: number; mae: number; mape: number | null; wins?: number; eligible?: boolean; beats_baseline: boolean }
+export interface KeywordTrend {
+  label: string; shares: Record<string, number | null>; status: string;
+  start_count?: number | null; end_count: number | null; growth: number | null; decline: number | null;
+}
 export interface ForecastsResponse {
-  session_query: string; trend_query: string; same_query: boolean; chosen_model: string; chosen_reason: string;
+  session_query: string; trend_query: string; same_query: boolean; chosen_model: string | null; chosen_reason: string;
+  by_horizon?: Record<string, { horizon: number; chosen_model: string; chosen_reason: string; scores: ModelScore[]; comparison_cutoffs: number[] }>;
+  evaluation?: {method: string; horizon: number; n: number; mae: number; bias: number; with_interval: number; in_interval: number}[];
   topic_label: string; reference_label: string; reference_subfield: string; inferred_profile: boolean;
   tested: boolean; scores: ModelScore[]; forecast: ForecastPoint[]; baseline_forecast: ForecastPoint[]; series: YearPoint[];
   notes: string[];
@@ -112,28 +147,49 @@ export interface ForecastsResponse {
 }
 export interface SearchFilters {
   query: string; year_start: number; year_end: number; types: string[]; languages: string[];
-  access: "all" | "open" | "abstract"; min_citations: number | null; max_results: number;
+  keywords: string[]; min_citations: number | null; max_results: number;
+}
+export interface StepProgress {
+  step: "fiches" | "synthesis"; state: "running" | "done" | "failed"; done: number; total: number;
+  updated_at: string; failures?: number; current?: string; label?: string; detail?: string;
+}
+export interface CollectionProgress {
+  state: "running" | "done"; stop_reason: string | null; target: number; valid: number; remaining: number;
+  percent: number; examined: number; no_abstract: number; no_citation: number; off_topic: number;
+  other: number; duplicates: number; pages: number; matching: number | null;
 }
 
+export interface Suggestion { label: string; works_count: number; corrected: boolean }
+
 export const api = {
+  suggestions: (q: string, signal?: AbortSignal) =>
+    request<{ suggestions: Suggestion[] }>(`/suggestions?q=${encodeURIComponent(q)}`, { signal }),
   health: () => request<Health>("/health"),
   sessions: () => request<SessionSummary[]>("/research-sessions"),
   session: (id: string) => request<{ session: Record<string, any> | null; jobs: Job[] }>(`/research-sessions/${id}`),
   createSession: (filters: SearchFilters, max_cost_usd?: number) =>
     request<Job>("/research-sessions", { method: "POST", body: JSON.stringify({ filters, max_cost_usd }) }),
   job: (id: string) => request<Job>(`/jobs/${id}`),
+  pipelineProgress: (sessionId: string) =>
+    request<{ fiches: StepProgress | null; synthesis: StepProgress | null }>(`/sessions/${sessionId}/pipeline/progress`),
+  // Objet vide si la session n'a pas de progression enregistrée.
+  progress: (sessionId: string) => request<CollectionProgress>(`/research-sessions/${sessionId}/progress`),
   cancelJob: (id: string) => request<Job>(`/jobs/${id}/cancel`, { method: "POST" }),
   papers: (id: string, params: PapersQuery = {}) => {
     const q = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => v !== undefined && v !== "" && q.set(k, String(v)));
     return request<PapersPage>(`/sessions/${id}/papers?${q}`);
   },
+  selectionCheck: (sessionId: string, paperIds: string[]) =>
+    request<SelectionCheck>(`/sessions/${sessionId}/selection-check?papers=${encodeURIComponent(paperIds.join(","))}`),
   analysis: (paperId: string, sessionId?: string) =>
     request<Analysis>(`/papers/${paperId}/analysis${sessionId ? `?session_id=${sessionId}` : ""}`),
   synthesis: (id: string) => request<SynthesisResponse>(`/sessions/${id}/synthesis`),
   forecasts: (id: string) => request<ForecastsResponse>(`/sessions/${id}/forecasts`),
   report: (id: string) => request<Record<string, any>>(`/sessions/${id}/report`),
-  pipeline: (id: string, steps: PipelineStep[], ingest_limit: number, fiches_limit: number) =>
-    request<Job>(`/sessions/${id}/pipeline`, { method: "POST", body: JSON.stringify({ steps, ingest_limit, fiches_limit }) }),
+  pipeline: (id: string, steps: PipelineStep[], ingest_limit: number, fiches_limit: number, paper_ids?: string[]) =>
+    request<Job>(`/sessions/${id}/pipeline`, {
+      method: "POST", body: JSON.stringify({ steps, ingest_limit, fiches_limit, paper_ids }),
+    }),
   reportPdf: async (id: string) => (await send(`/sessions/${id}/report.pdf`)).blob(),
 };

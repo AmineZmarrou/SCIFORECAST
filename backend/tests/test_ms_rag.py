@@ -79,3 +79,44 @@ def test_orchestrator_delegates_ingestion(tmp_path):
     job = TestClient(orch).post(f"/sessions/{SID}/pipeline", json={"steps": ["ingest"], "ingest_limit": 12}).json()
     assert job["status"] == "completed", job
     assert svc_calls == [["ingest", "--session", SID, "--limit", "12"]] and orch_calls == []
+
+
+def test_cancel_reaches_rag_service_through_shared_state(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+
+    from sciforecast.api.jobs import JobRunner
+    from sciforecast.documents.ingest import load_documents
+    from sciforecast.models import AccessStatus, Paper
+    from test_j2_documents import CountingIndex
+
+    corpus = tmp_path / "corpus" / SID
+    corpus.mkdir(parents=True)
+    (corpus / "session.json").write_text(json.dumps(
+        {"id": SID, "filters": {"query": "q"}, "status": "completed", "started_at": "x", "stats": {"retained": 4}}),
+        encoding="utf-8")
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    papers = [Paper(openalex_id=f"W{i}", title=f"P{i}", publication_year=2024, access_status=AccessStatus.ABSTRACT_ONLY,
+                    rank=i, retrieved_at=now, abstract=f"Abstract {i} about SHAP stability.").model_dump(mode="json")
+              for i in range(1, 5)]
+    (corpus / "papers.json").write_text(json.dumps(papers), encoding="utf-8")
+
+    idx = CountingIndex()
+    monkeypatch.setattr("sciforecast.cli._open_index", lambda _s: idx)
+
+    runner = JobRunner(tmp_path / "jobs")
+    seen_job_ids = []
+
+    def cancel_reader(jid):
+        seen_job_ids.append(jid)
+        if len(seen_job_ids) >= 3:
+            runner.cancel(jid)
+        return runner.get(jid).cancel_requested
+
+    svc = rag_service.create_app(settings(tmp_path), cancel_reader=cancel_reader)
+    orch = create_app(settings(tmp_path, SCIFORECAST_RAG_URL="http://rag:8093"), job_runner=runner, wait_jobs=True,
+                      service_transport=httpx.ASGITransport(app=svc))
+    job = TestClient(orch).post(f"/sessions/{SID}/pipeline", json={"steps": ["ingest", "trends"], "ingest_limit": 4}).json()
+    assert job["status"] == "cancelled", job
+    assert any("annulé" in p for p in job["progress"]) and not any("échec" in p for p in job["progress"])
+    assert seen_job_ids and all(jid == job["id"] for jid in seen_job_ids)
+    assert 0 < len(load_documents(tmp_path / "documents" / SID)) < 4

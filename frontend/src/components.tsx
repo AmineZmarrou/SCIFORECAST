@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ApiError } from "./api";
+import { AlertCircleIcon } from "./icons";
 
 export const ACCESS_LABELS: Record<string, string> = {
   full_text: "Texte intégral",
@@ -17,10 +18,10 @@ export const KIND_LABELS: Record<string, string> = {
 
 export function Loading({ what = "Chargement" }: { what?: string }) {
   return (
-    <p className="muted flex items-center gap-2 py-6 text-sm">
-      <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-brand-600" />
-      {what}…
-    </p>
+    <div className="muted flex items-center gap-3 py-10 text-sm" role="status">
+      <span className="h-5 w-5 animate-spin rounded-full border-2 border-slate-300 border-t-brand-600 dark:border-[#2a3f37] dark:border-t-brand-400" />
+      <span>{what}…</span>
+    </div>
   );
 }
 
@@ -34,9 +35,12 @@ export function ErrorBox({ error }: { error: ApiError }) {
           ? ""
           : `Erreur ${error.status}.`;
   return (
-    <div className="box error" role="alert">
-      <strong>{error.message}</strong>
-      {hint && <p>{hint}</p>}
+    <div className="box error flex items-start gap-3" role="alert">
+      <AlertCircleIcon size={18} className="mt-0.5 text-rose-600 dark:text-rose-400" />
+      <div className="space-y-1">
+        <strong className="font-semibold">{error.message}</strong>
+        {hint && <p className="text-rose-800/90 dark:text-rose-200/85">{hint}</p>}
+      </div>
     </div>
   );
 }
@@ -45,9 +49,17 @@ export function Badge({ children, tone = "neutral" }: { children: ReactNode; ton
   return <span className={`badge ${tone}`}>{children}</span>;
 }
 
-export function AccessBadge({ status }: { status: string }) {
-  const tone = status === "full_text" ? "good" : status === "abstract_only" ? "warn" : "neutral";
-  return <Badge tone={tone}>{ACCESS_LABELS[status] ?? status}</Badge>;
+// Session « résumé seulement » : seul le résumé est analysé, même si un texte intégral ouvert existe.
+export const ABSTRACT_SESSION_LABELS: Record<string, string> = {
+  full_text: "Résumé (texte ouvert non téléchargé)",
+  abstract_only: "Résumé",
+};
+
+export function AccessBadge({ status, abstractOnly = false }: { status: string; abstractOnly?: boolean }) {
+  const labels = abstractOnly ? { ...ACCESS_LABELS, ...ABSTRACT_SESSION_LABELS } : ACCESS_LABELS;
+  const tone = abstractOnly ? (status in ABSTRACT_SESSION_LABELS ? "warn" : "neutral")
+    : status === "full_text" ? "good" : status === "abstract_only" ? "warn" : "neutral";
+  return <Badge tone={tone}>{labels[status] ?? status}</Badge>;
 }
 
 export function KindBadge({ kind }: { kind: string }) {
@@ -65,6 +77,37 @@ export function Refs({ ids }: { ids: string[] }) {
         <ClaimRef key={id} id={id} />
       ))}
     </span>
+  );
+}
+
+export function StatCard({
+  label,
+  value,
+  hint,
+  accent = "brand",
+}: {
+  label: string;
+  value: ReactNode;
+  hint?: string;
+  accent?: "brand" | "amber" | "neutral";
+}) {
+  const bar =
+    accent === "amber"
+      ? "bg-accent-500 dark:bg-accent-400"
+      : accent === "neutral"
+        ? "bg-slate-300 dark:bg-[#354f46]"
+        : "bg-brand-600 dark:bg-brand-400";
+  return (
+    <div className="stat-card">
+      <span className={`absolute inset-y-0 left-0 w-1 ${bar}`} aria-hidden="true" />
+      <p className="text-[0.7rem] font-semibold uppercase tracking-wider text-slate-500 dark:text-emerald-200/60">
+        {label}
+      </p>
+      <p className="mt-1.5 text-2xl font-semibold tracking-tight text-ink tabular-nums dark:text-ink-dark">
+        {value}
+      </p>
+      {hint && <p className="mt-0.5 text-xs text-slate-500 dark:text-[#8ea59d]">{hint}</p>}
+    </div>
   );
 }
 

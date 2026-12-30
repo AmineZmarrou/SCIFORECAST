@@ -5,7 +5,7 @@ import json
 import sys
 
 from sciforecast.cli import main
-from sciforecast.config import REPO_ROOT, get_settings
+from sciforecast.config import get_settings
 from sciforecast.connectors.openalex import OpenAlexClient
 from sciforecast.topics import infer_profile
 

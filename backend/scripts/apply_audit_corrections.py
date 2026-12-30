@@ -22,7 +22,7 @@ import re
 import sys
 from pathlib import Path
 
-from sciforecast.analysis.fiche import LIST_FIELDS, Claim, Fiche, render_markdown, verify_claim
+from sciforecast.analysis.fiche import LIST_FIELDS, Fiche, render_markdown, verify_claim
 from sciforecast.config import PILOT_SESSION_ID, REPO_ROOT
 from sciforecast.documents.ingest import load_chunks
 

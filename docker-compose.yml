@@ -55,8 +55,10 @@ services:
         condition: service_healthy
       qdrant:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
     # Aucune clé externe (OpenAlex, Groq) : la collecte, l'ingestion, les fiches, la synthèse et les tendances
-    # sont faites par les services. L'orchestrateur ne reçoit que le jeton utilisateur, la base et le jeton interne.
+    # sont faites par les services. L'orchestrateur ne reçoit que le jeton utilisateur, la base, le broker et le jeton interne.
     environment:
       MAX_COST_USD_PER_SESSION: ${MAX_COST_USD_PER_SESSION:-0.05}
       SCIFORECAST_INTERNAL_TOKEN: ${SCIFORECAST_INTERNAL_TOKEN:?SCIFORECAST_INTERNAL_TOKEN manquant dans .env}
@@ -64,6 +66,9 @@ services:
       SCIFORECAST_SYNTHESIS_URL: http://synthesis:8095
       # Dans le conteneur, la base s'appelle « postgres » (et non 127.0.0.1).
       SCIFORECAST_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-sciforecast}
+      SCIFORECAST_BROKER_URL: http://rabbitmq:15672
+      SCIFORECAST_BROKER_USER: ${RABBITMQ_USER:-sciforecast}
+      SCIFORECAST_BROKER_PASSWORD: ${RABBITMQ_PASSWORD:-sciforecast-local}
       SCIFORECAST_DATA_DIR: /data
       SCIFORECAST_QDRANT_URL: http://qdrant:6333
       SCIFORECAST_REPORT_URL: http://report:8090
@@ -146,7 +151,8 @@ services:
       retries: 5
   rag:
     # rag-service : ingestion, index Qdrant, recherche hybride, embeddings. Seul service qui charge les modèles.
-    # Clé : OpenAlex (liens PDF ouverts). Écrit data/documents et le cache des modèles ; corpus en lecture seule.
+    # Résumés du corpus uniquement. Base en lecture seule (annulation dans api_jobs).
+    # Écrit data/documents et le cache des modèles ; corpus en lecture seule.
     image: sciforecast-backend:local
     restart: unless-stopped
     depends_on:
@@ -154,13 +160,14 @@ services:
         condition: service_healthy   # report construit l'image partagée
       qdrant:
         condition: service_healthy
+      postgres:
+        condition: service_healthy
     command: ["uvicorn", "sciforecast.services.rag:create_app", "--factory", "--host", "0.0.0.0", "--port", "8093"]
     environment:
       SCIFORECAST_DATA_DIR: /data
       SCIFORECAST_QDRANT_URL: http://qdrant:6333
+      SCIFORECAST_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-sciforecast}
       SCIFORECAST_INTERNAL_TOKEN: ${SCIFORECAST_INTERNAL_TOKEN:?SCIFORECAST_INTERNAL_TOKEN manquant dans .env}
-      OPENALEX_API_KEY: ${OPENALEX_API_KEY:-}
-      OPENALEX_MAILTO: ${OPENALEX_MAILTO:-}
     volumes:
       - ./data/corpus:/data/corpus:ro
       - ./data/documents:/data/documents
@@ -210,6 +217,7 @@ services:
     volumes:
       - ./data/fiches:/data/fiches:ro
       - ./data/topics:/data/topics:ro
+      - ./data/corpus:/data/corpus:ro
       - ./data/synthesis:/data/synthesis
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8095/health', timeout=4)"]
@@ -231,6 +239,7 @@ services:
       - --providers.file.filename=/etc/traefik/dynamic.yml
       - --providers.file.watch=true
       - --ping=true
+      - --metrics.prometheus=true
       - --api.dashboard=true
       - --api.insecure=true   # tableau de bord en lecture seule, publié sur 127.0.0.1 uniquement
       - --log.level=WARN
@@ -262,6 +271,71 @@ services:
       # Interface web, uniquement sur la machine locale : http://127.0.0.1:8078
       - "127.0.0.1:${SCIFORECAST_WEB_PORT:-8078}:8080"
 
+  rabbitmq:
+    # Message broker : file durable et échanges d'événements du pipeline (architecture cible FastAPI Microservices).
+    image: rabbitmq:3.13-management-alpine
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-sciforecast}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-sciforecast-local}
+    ports:
+      # Console d'administration uniquement sur la machine locale : http://127.0.0.1:15672
+      - "127.0.0.1:${RABBITMQ_MGMT_PORT:-15672}:15672"
+    volumes:
+      - rabbitmqdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  prometheus:
+    # Collecte des métriques (/metrics) de Traefik, api/api2 et des 6 microservices.
+    image: prom/prometheus:v3.2.1
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - promdata:/prometheus
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    depends_on:
+      traefik:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/healthy"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  grafana:
+    # Tableaux de bord d'observabilité pré-provisionnés (source Prometheus + vue SciForecast AI).
+    image: grafana/grafana:11.5.2
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-sciforecast-local}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
 volumes:
   pgdata:
   qdrantdata:
+  rabbitmqdata:
+  promdata:
+  grafanadata:

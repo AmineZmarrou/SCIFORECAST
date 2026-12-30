@@ -106,7 +106,10 @@ class ChunkIndex:
 
     def search(self, query: str, limit: int = 8, paper_ids: list[str] | None = None,
                prefetch_limit: int = 30) -> list[Hit]:
-        flt = _paper_filter(paper_ids) if paper_ids else None
+        conditions = [models.FieldCondition(key="content_level", match=models.MatchValue(value="abstract"))]
+        if paper_ids:
+            conditions.append(models.FieldCondition(key="paper_id", match=models.MatchAny(any=paper_ids)))
+        flt = models.Filter(must=conditions)
         res = self.client.query_points(
             COLLECTION,
             prefetch=[

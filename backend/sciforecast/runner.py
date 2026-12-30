@@ -4,10 +4,12 @@ processus : la redirection de stderr est globale."""
 
 import contextlib
 import io
+import logging
 import sys
 import threading
 
 _LOCK = threading.Lock()
+log = logging.getLogger(__name__)
 
 
 class _Tee(io.TextIOBase):
@@ -24,11 +26,25 @@ class _Tee(io.TextIOBase):
         self.stream.flush()
 
 
-def run_cli(argv: list[str]) -> tuple[int, str]:
-    from .cli import main as cli_main  # import tardif : évite une dépendance circulaire au démarrage
+from collections.abc import Callable
 
+
+def capture_stderr(fn: Callable[[], int]) -> tuple[int, str]:
+    """Une exception de l'étape devient un échec de l'étape (code 1, message lisible), pas une erreur 500 du
+    service : sinon l'orchestrateur la prendrait pour une panne et ouvrirait le disjoncteur."""
     with _LOCK:
         tee = _Tee(sys.stderr)
         with contextlib.redirect_stderr(tee):
-            code = cli_main(argv)
+            try:
+                code = fn()
+            except Exception as exc:  # noqa: BLE001 - rapportée à l'orchestrateur avec la trace dans le journal
+                log.exception("étape en échec")
+                print(f"Erreur inattendue : {type(exc).__name__} : {str(exc)[:300]}", file=sys.stderr)
+                code = 1
         return code, tee.buffer_.getvalue()
+
+
+def run_cli(argv: list[str]) -> tuple[int, str]:
+    from .cli import main as cli_main  # import tardif : évite une dépendance circulaire au démarrage
+
+    return capture_stderr(lambda: cli_main(argv))

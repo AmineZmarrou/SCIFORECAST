@@ -9,13 +9,16 @@ jour ; elle fonctionne donc quelle que soit l'instance de l'orchestrateur qui re
 
 import re
 import threading
+from functools import lru_cache
+from typing import Annotated
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Query
 from pydantic import BaseModel, Field
 
 from ..api.store import SESSION_RE
 from ..config import Settings, get_settings
-from ..connectors.openalex import OpenAlexClient
+from ..connectors.openalex import OpenAlexClient, OpenAlexError
+from ..connectors.suggest import suggest
 from ..collection_run import run_collection
 from ..models import SearchFilters
 from .common import make_service
@@ -68,6 +71,30 @@ def create_app(settings: Settings | None = None, client_factory=None, cancel_rea
                                       {"i": job_id}).scalar())
         except Exception:  # noqa: BLE001 - table absente ou base injoignable : pas d'annulation
             return False
+
+    def make_suggest_client() -> OpenAlexClient:
+        if client_factory:
+            return client_factory()
+        # Pendant la saisie : délai court et une seule nouvelle tentative (certains appels restent sans réponse).
+        return OpenAlexClient(
+            base_url=settings.openalex_base_url,
+            api_key=settings.openalex_api_key.get_secret_value() if settings.openalex_api_key else None,
+            mailto=settings.openalex_mailto, timeout_s=3.0, max_retries=1)
+
+    shared: dict = {}  # un seul client : la connexion à OpenAlex est réutilisée d'une saisie à l'autre
+
+    @lru_cache(maxsize=500)  # les échecs ne sont pas mis en cache (exception)
+    def cached_suggest(q: str) -> tuple:
+        if "client" not in shared:
+            shared["client"] = make_suggest_client()
+        return tuple(suggest(shared["client"], q))
+
+    @app.get("/suggest", dependencies=protected)
+    def suggest_route(q: Annotated[str, Query(min_length=3, max_length=80)]) -> dict:
+        try:
+            return {"suggestions": list(cached_suggest(q.lower()))}
+        except OpenAlexError:  # suggestions facultatives : une panne d'OpenAlex ne doit pas ouvrir de disjoncteur
+            return {"suggestions": []}
 
     @app.post("/collect", dependencies=protected)
     def collect_route(req: CollectRequest) -> dict:

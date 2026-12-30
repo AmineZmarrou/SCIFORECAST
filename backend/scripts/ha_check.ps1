@@ -30,9 +30,9 @@ Check (($codes | Where-Object { $_ -eq 409 }).Count -eq 4) "second traitement re
 for ($i = 0; $i -lt 60; $i++) { Start-Sleep 2; $r = Job $j.id; if ($r.finished_at) { break } }
 Check ($r.status -eq "cancelled") "annulation transmise : $($r.status)"
 
-# 3. arrêt brutal de l'instance qui exécute, pendant un traitement long (étape Tendances, ~1 min, sans cache)
+# 3. arrêt brutal de l'instance qui exécute, pendant un traitement long (étape Tendances de la session créée en 1, ~1 min)
 $since = (Get-Date).ToUniversalTime().AddSeconds(-1).ToString("yyyy-MM-ddTHH:mm:ssZ")
-$j2 = (Post "/sessions/20261212T115445Z-9a5dd8/pipeline" '{"steps":["trends"]}').Content | ConvertFrom-Json
+$j2 = (Post "/sessions/$($j.session_id)/pipeline" '{"steps":["trends"]}').Content | ConvertFrom-Json
 Start-Sleep 5
 $r = Job $j2.id
 Check ($r.status -eq "running") "traitement long en cours avant l'arrêt : $($r.status)"

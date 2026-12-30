@@ -34,7 +34,6 @@ rng.shuffle(sample)
 assert [k for k, _, _ in sample] == json.loads((REPO_ROOT / "data" / "audit" / "J3_fidelite_run3.json")
                                               .read_text(encoding="utf-8"))["kinds"], "tirage différent de la grille"
 
-import os
 import sys
 
 st = get_settings()
