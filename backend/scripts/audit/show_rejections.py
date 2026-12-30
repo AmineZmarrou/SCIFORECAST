@@ -1,6 +1,6 @@
 """Détail des éléments rejetés d'une synthèse (relations surtout).
 
-Usage : python scripts/show_rejections.py
+Usage : python scripts/audit/show_rejections.py
 """
 
 import json

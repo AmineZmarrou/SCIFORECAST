@@ -1,6 +1,6 @@
 """Contrôle 3 de J3 : échantillon aveugle d'affirmations sources, tiré AVANT le run évalué.
 
-Usage : python scripts/make_blind_sample.py [graine=41] [taille=24] [run] [session=pilote] [fiches=référence]
+Usage : python scripts/audit/make_blind_sample.py [graine=41] [taille=24] [run] [session=pilote] [fiches=référence]
 Sortie : data/audit/J3_aveugle_sources.md et J3_aveugle_sources.json (hors Git : extraits d'articles).
 Règle (docs/J3/J3_regles_evaluation.md) : affirmations de contenu, hors descriptions et doublons, au plus 2 par
 article, réparties sur le plus grand nombre d'articles possible.

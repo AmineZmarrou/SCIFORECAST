@@ -1,6 +1,6 @@
 """Applique aux fiches les corrections décidées par un audit humain.
 
-Usage : python scripts/apply_audit_corrections.py <fichier de corrections JSON>
+Usage : python scripts/audit/apply_audit_corrections.py <fichier de corrections JSON>
 
 Format du fichier (data/audit/J2_corrections_<nom>.json) :
 {

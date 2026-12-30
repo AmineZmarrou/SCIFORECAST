@@ -1,6 +1,6 @@
 """Évalue les filtres (contrôles du code + relecteur) contre les verdicts humains d'un audit passé.
 
-Usage : python scripts/eval_critic.py fiche-v3 "6,11,17,31,34,37,38"
+Usage : python scripts/audit/eval_critic.py fiche-v3 "6,11,17,31,34,37,38"
 Le second argument liste les affirmations jugées PARTIEL ou NON par l'humain ; les autres sont OUI.
 Le contexte d'attribution vient du fragment cité et du fragment précédent (chunks.jsonl).
 

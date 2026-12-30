@@ -1,6 +1,6 @@
 """Compte les publications du sujet pilote par année, sans télécharger les articles.
 
-Usage : python scripts/count_by_year.py
+Usage : python scripts/trends/count_by_year.py
 Une seule requête OpenAlex avec group_by=publication_year.
 """
 

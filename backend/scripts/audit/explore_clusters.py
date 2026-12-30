@@ -1,6 +1,6 @@
 """Explore le regroupement par thème pour plusieurs seuils (aucun appel LLM).
 
-Usage : python scripts/explore_clusters.py 0.25 0.30 0.35   (un seul seuil : affiche les thèmes)
+Usage : python scripts/audit/explore_clusters.py 0.25 0.30 0.35   (un seul seuil : affiche les thèmes)
 """
 
 import sys

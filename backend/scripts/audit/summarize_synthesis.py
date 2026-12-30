@@ -1,6 +1,6 @@
 """Résumé lisible d'une synthèse produite (thèmes, relations, rejets).
 
-Usage : python scripts/summarize_synthesis.py
+Usage : python scripts/audit/summarize_synthesis.py
 """
 
 import collections

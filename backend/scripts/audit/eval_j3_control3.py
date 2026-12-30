@@ -3,7 +3,7 @@
 Règle (docs/J3/J3_regles_evaluation.md) : même paire d'articles ; accord = les deux articles cités ensemble dans
 une phrase conservée (synthèse, point partagé, lacune, apport) ; nuance/contradiction = une relation conservée
 avec un article de chaque côté. On rapporte aussi le niveau affirmation (mêmes identifiants).
-Usage : python scripts/eval_j3_control3.py [run=run3]
+Usage : python scripts/audit/eval_j3_control3.py [run=run3]
 """
 import json
 import sys

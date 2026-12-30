@@ -254,7 +254,7 @@ Ils ont servi aux jalons J4 et J5 sur le pilote XAI et ne sont pas dans l'interf
 | LLM | Groq (`gpt-oss-120b`, `qwen3.8-27b`) via un client maison compatible OpenAI |
 | Frontend | React 19, TypeScript 5.9, Vite 8, Tailwind CSS 4, Recharts 3, React Router 7 |
 | Infrastructure | Docker Compose (15 services), Traefik v3.4, nginx 1.27, RabbitMQ 3.13, Prometheus v3.2, Grafana 11.5, manifestes Kubernetes (`k8s/`) |
-| Tests, qualité | pytest (391 tests collectés, sans réseau), Playwright avec Chrome (test de l'interface), GitHub Actions |
+| Tests, qualité | pytest (406 tests collectés, sans réseau), Playwright avec Chrome (test de l'interface), GitHub Actions |
 
 
 
@@ -368,7 +368,7 @@ Avec les services Docker lancés, ajoutez `SCIFORECAST_QDRANT_URL=http://127.0.0
 ### Tests
 
 ```powershell
-cd backend; .venv\Scripts\python -m pytest -q            # 391 tests, aucun appel réseau
+cd backend; .venv\Scripts\python -m pytest -q            # 406 tests, aucun appel réseau
 cd frontend; npm run build                                  # types et compilation
 cd frontend; node e2e/smoke.mjs ..\.env                     # interface dans Chrome (stack Docker lancée)
 powershell backend\scripts\ha_check.ps1                     # haute disponibilité des deux orchestrateurs
@@ -392,7 +392,7 @@ backend/.venv/Scripts/python backend/scripts/check_session_results.py $env:SMOKE
 ```
 backend/sciforecast/
   observability.py  métriques Prometheus (/metrics) et propagation W3C traceparent / X-Request-ID
-  api/          orchestrateur FastAPI, état des traitements (disque ou PostgreSQL)
+  api/          orchestrateur FastAPI, authentification (auth.py, account_mail.py), état des traitements
   services/     les 6 services métier, broker.py (RabbitMQ HTTP) et règles communes
   connectors/   client OpenAlex          collect.py, dedup.py   collecte et dédoublonnage
   documents/    découpage des résumés en fragments
@@ -404,8 +404,8 @@ backend/sciforecast/
   verify/       références, rétractations, soutien textuel
   report/       rapport PDF            storage/   tables PostgreSQL
 backend/tests/      tests pytest (dont test_defense_improvements.py et test_architecture_v1.py)
-backend/scripts/    audits, évaluations, exploitation
-frontend/           React (src/), test de l'interface (e2e/), logo (public/, design/)
+backend/scripts/    exploitation (racine), audits/évaluations (audit/), données/tendances (trends/)
+frontend/           React (src/), tests navigateur (e2e/), logo (public/, design/)
 docs/               cahier des charges et rapport en PDF, architecture et captures dans images/
 traefik/            configuration de la passerelle (rate-limit, LB)
 observability/      configuration Prometheus et dashboards Grafana pré-provisionnés

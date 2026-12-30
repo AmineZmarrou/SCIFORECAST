@@ -1,5 +1,5 @@
 """Tendances d'une session lancée depuis l'API, en ligne de commande (même chose que l'étape « Tendances »).
-Usage : python scripts/session_trends.py <session_id>
+Usage : python scripts/trends/session_trends.py <session_id>
 """
 import json
 import sys

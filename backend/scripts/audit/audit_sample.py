@@ -4,7 +4,7 @@ La vérification automatique prouve que la citation existe dans la source. Elle 
 la phrase reformulée par le LLM dit la même chose que la citation. T02 demande donc un audit humain
 d'un échantillon : >= 90 % des affirmations échantillonnées doivent être jugées soutenues.
 
-Usage : python scripts/audit_sample.py [taille=40] [graine=7] [version=fiche-v2]
+Usage : python scripts/audit/audit_sample.py [taille=40] [graine=7] [version=fiche-v2]
 Sortie : data/audit/J2_audit.md (hors Git : contient des extraits d'articles, NF02) (à remplir : colonne « Verdict » = OUI / PARTIEL / NON).
 """
 

@@ -1,6 +1,6 @@
 """Vérification indépendante du critère T01 sur un corpus exporté.
 
-Usage : python scripts/check_t01.py ../data/corpus/<id_session>
+Usage : python scripts/trends/check_t01.py ../data/corpus/<id_session>
 Relit les fichiers produits (et non les objets en mémoire) et contrôle :
 - 100 % des années dans la plage demandée ;
 - aucun DOI en double ;

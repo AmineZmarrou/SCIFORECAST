@@ -1,6 +1,6 @@
 """Sensibilité du choix de modèle J4 : résultat avec et sans l'année 2025 (rupture de couverture).
 
-Usage : python scripts/trends_sensitivity.py  (lit data/trends/trends.json, aucun appel réseau)
+Usage : python scripts/trends/trends_sensitivity.py  (lit data/trends/trends.json, aucun appel réseau)
 """
 
 import json
