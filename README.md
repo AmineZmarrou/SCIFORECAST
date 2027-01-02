@@ -213,6 +213,20 @@ La synthèse et sa couverture sont enregistrées dans `data/synthesis/<session>/
 - Les tendances du pilote XAI publiées en J4 et les tests historiques J5 gardent leurs règles d'origine (résultats reproductibles).
 - Sorties : `data/trends/<session>/`.
 
+#### Comparaison des modèles en pratique (`strict-v1`)
+
+Oui : les 4 modèles (`naive`, `drift`, `log_linear`, `holt_damped`) sont mis en concurrence à **origine glissante** (sans accès au futur) sur les **4 mêmes dernières dates** connues, séparément pour chaque horizon (`1 an`, `2 ans`). Un modèle ne remplace `naive` que s'il réduit la MAE d'au moins **10 %** **et** gagne sur au moins **3 dates sur 4** (quasi-ex æquo à `≤ 1 %` de MAE départagés par victoires puis MAPE) ; sinon `naive` est conservé. Le tableau « Prévisions rejouées sur les années passées » rejoue la sélection à chaque coupure passée pour mesurer MAE, biais moyen et couverture de l'intervalle empirique à 80 % (calculé à partir de 8 erreurs au même horizon).
+
+Exemples observés sur les sessions locales :
+
+| Session | Sujet | Résultat de la comparaison (`h = 2 ans`) |
+|---|---|---|
+| `20261229T213704Z-3b3b18` | `machine learning` AND `deep learning` | `drift` fait mieux en MAE (`0,4562` pt contre `0,4802` pt), mais gagne seulement `2 / 4` dates (−5 %) → rejeté, **`naive` conservé** |
+| `20261229T161353Z-980ff3` | `artificial intelligence` OR `machine learning` | **`drift` retenu** sur `h = 1` (`3 / 4`) et `h = 2` (`4 / 4`, MAE `1,152` pt contre `3,8138` pt pour `naive`) |
+| `20261230T151733Z-a6624e` | `artificial intelligence` (calcul historique sur 2010–2025) | Avec le départage des quasi-ex æquo, **`holt_damped`** (`4 / 4` victoires) est retenu sur `h = 1` et `h = 2` au lieu de basculer vers `log_linear` (`3 / 4`) pour `0,000006` d'écart de MAE |
+
+*Limite* : cette comparaison garantit la discipline sur le passé récent, pas l'exactitude future (ruptures de couverture OpenAlex, dénominateur instable ou extrapolation rapide, signalés par des alertes dans l'interface et le PDF).
+
 ### Après les étapes : rapport PDF (service `report`)
 
 Le bouton « Rapport PDF » assemble paramètres, corpus et exclusions, fiches avec citations tronquées, synthèse, tendances (alignées sur `strict-v1` : colonne « Retenu (critère strict) », `wins / n`, colonne « Modèle » et détail `by_horizon`, part `share_all`, alertes `denominator_break`, biais moyen issu de `evaluation`, mots-clés en parts relatives filtrés sur `MIN_DECLINE_COUNT`), limites et bibliographie. Chaque partie indique son statut de validation. Le PDF est produit avec PyMuPDF à partir de HTML échappé.
