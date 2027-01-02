@@ -4,7 +4,7 @@ Plateforme de veille scientifique : elle collecte des articles, en tire des fich
 
 [Démarrage avec Docker](#5-démarrage-rapide-docker) · [Cahier des charges](docs/cahier-des-charges.pdf) · [Rapport](docs/rapport.pdf) · [Architecture globale](docs/images/architecture-globale.png)
 
-## État du projet (2026-12-15)
+## État du projet (2027-01-02)
 
 | Jalon | Statut |
 |---|---|
@@ -143,7 +143,7 @@ Fonctionnement entre services :
 
 ## 2. Le parcours d'une session
 
-L'utilisateur saisit une requête dans « Nouvelle recherche » : c'est la **collecte**. L'onglet « Traitements » enchaîne ensuite l'ingestion, les fiches et les tendances ; la **synthèse** se lance depuis l'onglet « Articles », sur les articles choisis. Le **rapport PDF** assemble le tout.
+L'utilisateur saisit une requête dans « Nouvelle recherche » : c'est la **collecte**. L'onglet « Traitements » enchaîne ensuite l'ingestion, les fiches et les tendances ; la **synthèse** se lance depuis l'onglet « Fiches », sur les articles choisis. Le **rapport PDF** assemble le tout.
 
 ### Étape 0 : collecte (service `collection`, sans LLM)
 
@@ -163,7 +163,7 @@ La progression (valides, examinés, écartés par motif, doublons) s'affiche pen
 ### Étape 1 : extraction et indexation des résumés (service `rag`, sans LLM) : le RAG
 
 - **Source unique** : le résumé fourni par OpenAlex. Aucun PDF d’article n’est téléchargé ni lu, même si un lien est disponible. Sans résumé exploitable, l’article ne peut pas servir à l’analyse.
-- **Fragments** : 1 200 caractères avec 200 de chevauchement.
+- **Fragments** : 1 200 caractères avec 200 de chevauchement, alignés sur des limites de mots.
 - **Index hybride** dans Qdrant :
   - vecteurs denses `BAAI/bge-small-en-v1.5` (384 dimensions, licence MIT), calculés sur CPU avec fastembed (ONNX) ;
   - vecteurs creux `Qdrant/bm25` pour les mots-clés ;
@@ -177,16 +177,16 @@ Pour chaque article (les plus cités d'abord ; dans les sessions antérieures, o
 
 1. **Recherche** des fragments utiles dans l'index, limitée à cet article (RAG).
 2. **Rédaction** par le LLM `openai/gpt-oss-120b` (Groq, gratuit) d'une fiche en JSON : objectif, méthode, données, résultats, limites, perspectives. Chaque affirmation cite ses fragments et 1 à 3 citations exactes, et porte un type : résultat, opinion, prédiction ou description.
-3. **Vérification par le code** : les citations doivent exister mot pour mot dans les fragments cités, sans « … » ; si le modèle joint deux extraits valides par « … », ils sont découpés automatiquement avant vérification (chacun devant figurer mot pour mot dans la source). Les nuances (« may », « can ») et les liens de cause sont contrôlés (exception ciblée si « several » est précisé par une fraction exacte comme `4/30`).
-4. **Relecture indépendante** par un second modèle d'une autre famille, `qwen/qwen3.8-27b` (Groq) : chaque affirmation est jugée contre ses seules citations (les formules d'attribution neutres comme « The paper/review notes… » sont admises). Seules les affirmations « supported » restent ; les autres sont gardées à part avec la raison (F16). Si une fiche ressort avec 0 affirmation malgré des rejets réparables, la passe de complétude `safe_repair()` est tentée automatiquement.
+3. **Vérification par le code** : les citations doivent exister mot pour mot dans les fragments cités, sans « … » ; si le modèle ajoute « … » en début/fin d'un extrait contigu ou joint deux extraits valides par « … », ils sont nettoyés ou découpés automatiquement avant vérification (chacun devant figurer mot pour mot dans la source). Les nuances (« may », « can », « possible ») et les liens de cause (« causes », « leads to », « resulting in ») sont contrôlés, avec exception si « several » est précisé par une fraction exacte (`4/30`) ou si « most » est un superlatif (`the most …`). Le chevauchement entre fragments est dédupliqué pour les citations à cheval et le contexte d'attribution ; `reverify()` ne réintègre pas en silence une affirmation jamais relue quand la relecture est déjà faite.
+4. **Relecture indépendante** par un second modèle d'une autre famille, `qwen/qwen3.8-27b` (Groq) : chaque affirmation est jugée contre ses seules citations (les formules d'attribution neutres comme « The paper/review notes… » sont admises). Les erreurs JSON Groq (`json_validate_failed`, `Failed to generate JSON`) sont réessayées. Seules les affirmations « supported » restent ; les autres sont gardées à part avec la raison (F16). Si une fiche ressort avec 0 affirmation malgré des rejets réparables, la passe de complétude `safe_repair()` est tentée automatiquement (chaque tentative échouée remplace l'entrée d'origine au lieu de la compter deux fois).
 
 Sorties : `data/fiches/<session>/fiche-v4/<article>.json` et `.md`.
 
 ### Étape 3 : synthèse des articles choisis (service `synthesis`, LLM)
 
-Dans l'onglet « Articles », l'utilisateur coche de 2 à 20 articles, puis clique sur « Générer la synthèse ». Le traitement ingère ces articles si besoin, génère leurs fiches manquantes, puis fait la synthèse de ces seuls articles. Une estimation des requêtes Groq s'affiche avant le lancement. Une nouvelle synthèse remplace celle affichée ; la précédente est gardée dans `data/synthesis/<session>/history/`.
+Dans l'onglet « Fiches », l'utilisateur coche de 2 à 20 articles, puis clique sur « Générer la synthèse ». Le traitement ingère ces articles si besoin, génère leurs fiches manquantes, puis fait la synthèse de ces seuls articles. Une estimation des requêtes Groq s'affiche avant le lancement. Une nouvelle synthèse remplace celle affichée ; la précédente est gardée dans `data/synthesis/<session>/history/`.
 
-La version `synthesis-v6` exige une fiche relue par article sélectionné et retrouve les citations dans les résumés d’origine. Elle exclut les comparaisons sans sources distinctes (règle unifiée entre `fusion.py` et `quality.py`) et les chiffres absents des extraits (`_norm_numbers` unifié). Les identifiants bruts (`W...#...`) présents dans la prose sont remplacés par un libellé lisible (`“Titre court” (année)`). Les intitulés thématiques proposés par le LLM sont conservés lorsqu'ils sont neutres et ancrés dans les affirmations retenues (repli sur un titre générique sinon). Le nombre d’articles et les preuves des thèmes sont recalculés après les rejets. Les citations sont consultables sous les phrases. La relecture automatique reste faillible.
+La version `synthesis-v6` exige une fiche relue par article sélectionné et retrouve les citations dans les résumés d’origine. Elle exclut les comparaisons sans sources distinctes (règle unifiée entre `fusion.py` et `quality.py`) et les chiffres absents des extraits (`_norm_numbers` unifié, séparateurs de milliers comme `1,725` normalisés ; années de publication admises dans les conditions de comparabilité). L'attribution passive `suggested by` n'est pas traitée comme une atténuation et les lacunes (`gaps`) ne sont pas tenues de répéter `may`/`can`. Les identifiants bruts (`W...#...`, entre crochets ou parenthèses) présents dans la prose sont remplacés par un libellé lisible (`“Titre court” (année)`, sans répétition adjacente). L'aperçu de repli `source_overview` conserve les extraits sources. Les intitulés thématiques proposés par le LLM sont conservés lorsqu'ils sont neutres et ancrés dans les affirmations retenues (repli sur un titre générique sinon). Le nombre d’articles et les preuves des thèmes sont recalculés après les rejets. Les citations sont consultables sous les phrases. La relecture automatique reste faillible.
 
 1. **Affirmations** extraites des fiches ; doublons d'un même article retirés par embeddings (même modèle BGE, distance cosinus).
 2. **Thèmes** proposés par le LLM, puis chaque affirmation rangée dans un thème principal et éventuellement un second. Un corpus trop grand pour la limite gratuite de Groq (8 000 tokens par minute) est découpé, puis les thèmes sont fusionnés.
@@ -200,22 +200,22 @@ La synthèse et sa couverture sont enregistrées dans `data/synthesis/<session>/
 
 ### Étape 4 : tendances et prévision (service `forecast`, sans LLM)
 
-- **Séries** : comptes annuels lus dans OpenAlex avec `group_by` (aucun article téléchargé). L'indicateur principal est la **part** du sujet dans sa sous-discipline de référence, choisie automatiquement (la plus fréquente parmi les travaux de la requête). L'indicateur secondaire **`share_all`** (`sujet / total OpenAlex`) est aussi calculé pour détecter les distorsions de la sous-discipline. Les variations brutales du total OpenAlex (`> +12 %`) **et** du dénominateur de référence (`> ±20 %`, `denominator_break`) sont signalées ; l'année en cours, incomplète, est exclue.
+- **Séries** : comptes annuels lus dans OpenAlex avec `group_by` (aucun article téléchargé). L'indicateur principal est la **part** du sujet dans sa sous-discipline de référence, choisie automatiquement (la plus fréquente parmi les travaux de la requête ; fenêtre élargie aux 10 dernières années complètes si la période de recherche fait moins de 5 ans ou inclut l'année en cours). L'indicateur secondaire **`share_all`** (`sujet / total OpenAlex`) est aussi calculé pour détecter les distorsions de la sous-discipline. Les variations brutales du total OpenAlex (`|Δ| > 12 %`, hausse ou baisse) **et** du dénominateur de référence (`> ±20 %`, `denominator_break`) sont signalées ; l'année en cours, incomplète, est exclue.
 - **Modèles** de prévision, écrits avec NumPy :
   - `naive` : dernière valeur, la baseline obligatoire ;
   - `drift` : marche aléatoire avec dérive ;
   - `log_linear` : tendance exponentielle sur les 5 dernières années ;
   - `holt_damped` : lissage de Holt à tendance amortie (`beta` plafonné à `0,5` pour limiter le sur-ajustement sur les séries courtes ou bruitées).
-- **Choix du modèle par horizon** : chaque horizon conserve ses propres métriques dans `by_horizon`. Chaque candidat est comparé à la dernière valeur connue aux mêmes quatre dates de prévision. Il doit réduire l’erreur absolue moyenne d’au moins 10 % et gagner sur au moins trois dates. Ces seuils sont des règles de prudence, sans garantie statistique. Les données de l’année en cours restent provisoires et sont exclues des calculs. Les observations sont les comptes révisés par OpenAlex.
-- **Incertitude**. Il faut au moins huit erreurs de la procédure complète au même horizon. À chaque coupure la sélection est rejouée avec les seules cibles connues. Le rayon est l’erreur absolue de rang plafond de 0,8 × (n + 1) dans la série triée. L’intervalle est borné entre 0 et 100 %. Le niveau de 80 % est indicatif et ne garantit aucune couverture future.
+- **Choix du modèle par horizon** : chaque horizon conserve ses propres métriques dans `by_horizon`. Chaque candidat est comparé à la dernière valeur connue aux mêmes quatre dates de prévision. Il doit réduire l’erreur absolue moyenne d’au moins 10 % et gagner sur au moins trois dates. Les quasi-ex æquo (`MAE ≤ 1,01 × min`) sont départagés par le nombre de victoires puis la MAPE. Des alertes signalent les horizons utilisant des modèles différents et toute extrapolation marquée (`> 2×` ou `< 0,5×` la dernière part complète). Ces seuils sont des règles de prudence, sans garantie statistique. Les données de l’année en cours restent provisoires et sont exclues des calculs. Les observations sont les comptes révisés par OpenAlex.
+- **Incertitude** : il faut au moins huit erreurs de la procédure complète au même horizon. À chaque coupure la sélection est rejouée avec les seules cibles connues. Le rayon est l’erreur absolue de rang plafond de 0,8 × (n + 1) dans la série triée. L’intervalle est borné entre 0 et 100 %. Le niveau de 80 % est indicatif et ne garantit aucune couverture future.
 - **Historique trop court** : avec moins de 5 années utilisables (sujet récent ou étroit), la série est affichée mais aucune prévision n'est faite ; avec 5 années, la prévision est la dernière valeur, sans test possible.
-- **Mots-clés** émergents et en recul (**en part relative**), calculés de façon prudente quand OpenAlex tronque ses listes, sur quatre périodes ancrées sur la dernière année complète (2018-2020, 2021-2022, 2023-2024, 2025 en 2026). Les mots-clés qui reprennent la requête sont exclus, au singulier comme au pluriel. Un mot classé « en recul (part relative) » peut continuer de croître en nombre annuel d'articles.
+- **Mots-clés** émergents et en recul (**en part relative**), calculés de façon prudente quand OpenAlex tronque ses listes, sur quatre périodes ancrées sur la dernière année complète (par ex. 2018-2020, 2021-2022, 2023-2024, 2025 en 2026 ; décalées d'un an en 2027). Les mots-clés qui reprennent la requête sont exclus, au singulier comme au pluriel. Un mot classé « en recul (part relative) » peut continuer de croître en nombre annuel d'articles.
 - Les tendances du pilote XAI publiées en J4 et les tests historiques J5 gardent leurs règles d'origine (résultats reproductibles).
 - Sorties : `data/trends/<session>/`.
 
 ### Après les étapes : rapport PDF (service `report`)
 
-Le bouton « Rapport PDF » assemble paramètres, corpus et exclusions, fiches avec citations tronquées, synthèse, tendances (alignées sur `strict-v1` : colonne « Retenu (critère strict) », `wins / n`, part `share_all`, alertes `denominator_break`, biais moyen issu de `evaluation`, mots-clés en parts relatives), limites et bibliographie. Chaque partie indique son statut de validation. Le PDF est produit avec PyMuPDF à partir de HTML échappé.
+Le bouton « Rapport PDF » assemble paramètres, corpus et exclusions, fiches avec citations tronquées, synthèse, tendances (alignées sur `strict-v1` : colonne « Retenu (critère strict) », `wins / n`, colonne « Modèle » et détail `by_horizon`, part `share_all`, alertes `denominator_break`, biais moyen issu de `evaluation`, mots-clés en parts relatives filtrés sur `MIN_DECLINE_COUNT`), limites et bibliographie. Chaque partie indique son statut de validation. Le PDF est produit avec PyMuPDF à partir de HTML échappé.
 
 ### Modules disponibles en ligne de commande seulement
 
@@ -254,7 +254,7 @@ Ils ont servi aux jalons J4 et J5 sur le pilote XAI et ne sont pas dans l'interf
 | LLM | Groq (`gpt-oss-120b`, `qwen3.8-27b`) via un client maison compatible OpenAI |
 | Frontend | React 19, TypeScript 5.9, Vite 8, Tailwind CSS 4, Recharts 3, React Router 7 |
 | Infrastructure | Docker Compose (15 services), Traefik v3.4, nginx 1.27, RabbitMQ 3.13, Prometheus v3.2, Grafana 11.5, manifestes Kubernetes (`k8s/`) |
-| Tests, qualité | pytest (406 tests collectés, sans réseau), Playwright avec Chrome (test de l'interface), GitHub Actions |
+| Tests, qualité | pytest (414 tests collectés : 413 réussis, 1 ignoré, sans réseau), Playwright avec Chrome (test de l'interface), GitHub Actions |
 
 
 
@@ -324,7 +324,7 @@ La recherche ouvre les articles dès qu’elle est terminée. Lorsque vous lance
 
 1. **Nouvelle recherche** : sujet, mots-clés, années, nombre d'articles. La progression s'affiche en direct.
 2. **Traitements** : ingestion, fiches et tendances. L'ingestion porte par défaut sur toute la session ; les fiches vont jusqu'à 20 nouvelles par lancement, à cause du quota. Une estimation des requêtes Groq s'affiche avant le lancement, puis l'avancement (« Fiche 7 / 20 », passe de la synthèse).
-3. **Fiches** : articles classés par citations, tri possible par année ; filtres par années, présence d'une fiche et **mot-clé commun** (mots-clés attribués par OpenAlex, présents dans au moins deux articles, avec leur nombre). Un clic ouvre l'article et son résumé. Choisissez un mot-clé commun, cochez de 2 à 20 articles, puis « Générer la synthèse » : des articles sur la même question donnent des thèmes partagés. Avant le lancement, un avertissement signale les articles choisis qui ne partagent aucun mot-clé avec les autres (indication, pas une certitude) (les sessions antérieures gardent le tri par pertinence et le filtre d'accès).
+3. **Fiches** : articles classés par citations, tri possible par année ; filtres par années, présence d'une fiche et **mot-clé commun** (mots-clés attribués par OpenAlex, présents dans au moins deux articles, avec leur nombre). Un clic ouvre l'article et son résumé. Choisissez un mot-clé commun, cochez de 2 à 20 articles, puis « Générer la synthèse » : des articles sur la même question donnent des thèmes partagés. Avant le lancement, un avertissement signale les articles choisis qui ne partagent aucun mot-clé avec les autres (indication, pas une certitude ; les sessions antérieures gardent le tri par pertinence et le filtre d'accès).
 4. **Fiche**, **Synthèse**, **Tendances et prévisions**, puis **Rapport PDF**.
 
 Les sessions dont les fiches ont été auditées (pilote J3) sont figées : les traitements y sont refusés (409).
@@ -368,7 +368,7 @@ Avec les services Docker lancés, ajoutez `SCIFORECAST_QDRANT_URL=http://127.0.0
 ### Tests
 
 ```powershell
-cd backend; .venv\Scripts\python -m pytest -q            # 406 tests, aucun appel réseau
+cd backend; .venv\Scripts\python -m pytest -q            # 414 tests (413 réussis, 1 ignoré), aucun appel réseau
 cd frontend; npm run build                                  # types et compilation
 cd frontend; node e2e/smoke.mjs ..\.env                     # interface dans Chrome (stack Docker lancée)
 powershell backend\scripts\ha_check.ps1                     # haute disponibilité des deux orchestrateurs
