@@ -323,11 +323,11 @@ def match_quote(quote: str, texts: list[str]) -> str | None:
 # --- contrôles déterministes de la reformulation (audit T02 de fiche-v2) ------
 
 _HEDGES = re.compile(
-    r"\b(usually|generally|typically|often|frequently|mostly|most|many|some|several|largely|likely|"
-    r"unlikely|may|might|could|can|tends?|suggests?|suggested|potentially|possibly|probably|appears?|"
+    r"\b(usually|generally|typically|often|frequently|mostly|(?<!the\s)most|many|some|several|largely|likely|"
+    r"unlikely|may|might|could|can|tends?|suggests?|suggested|potentially|possibly|possible|probably|appears?|"
     r"seems?|partly|partially|aims?|aiming|attempts?|trying|tries)\b", re.IGNORECASE)
 _CAUSAL = re.compile(r"\b(so|because|therefore|thus|hence|since|consequently|leading to|leads to|"
-                     r"due to|as a result|which means)\b", re.IGNORECASE)
+                     r"due to|as a result|which means|causes?|caused|resulting in|results in)\b", re.IGNORECASE)
 _STOP = set("""a an the and or of to in on for with by from as at is are was were be been being it its this
 that these those their they them which who whom whose than then also such into over under about between
 not no nor both each other any all more less very can may has have had do does did will would should
@@ -402,6 +402,15 @@ def rewording_issue(claim: Claim) -> str | None:
     return None
 
 
+def _join_with_overlap(left: str, right: str) -> str:
+    """Joint deux fragments qui se chevauchent sans répéter la zone commune."""
+    max_ov = min(len(left), len(right))
+    for k in range(max_ov, 19, -1):
+        if left.endswith(right[:k]):
+            return left + right[k:]
+    return left + " " + right
+
+
 def verify_claim(claim: Claim, chunks_by_id: dict[str, Chunk], all_chunks: dict[str, Chunk] | None = None) -> str | None:
     """Retourne la raison du rejet, ou None si chaque citation est retrouvée dans les fragments cités.
     Le texte « preceding_text » n'est jamais accepté comme source d'une citation (contexte seulement)."""
@@ -410,7 +419,11 @@ def verify_claim(claim: Claim, chunks_by_id: dict[str, Chunk], all_chunks: dict[
         return f"identifiant(s) de fragment inconnu(s) : {unknown}"
     texts = [chunks_by_id[cid].text for cid in claim.chunk_ids]
     if len(texts) > 1:
-        texts.append(" ".join(texts))  # citation à cheval sur deux fragments cités
+        joined = texts[0]
+        for t in texts[1:]:
+            joined = _join_with_overlap(joined, t)
+        texts.append(joined)  # citation à cheval sur deux fragments cités
+        texts.append(" ".join(chunks_by_id[cid].text for cid in claim.chunk_ids))
     kinds = []
     for q in claim.quotes:
         if _ELLIPSIS.search(q):
@@ -423,7 +436,7 @@ def verify_claim(claim: Claim, chunks_by_id: dict[str, Chunk], all_chunks: dict[
     # Contexte d'attribution : fin du fragment précédent + début du fragment cité, jusqu'à la citation.
     first = chunks_by_id[claim.chunk_ids[0]]
     prev = previous_chunk(first.chunk_id, all_chunks)
-    lead = [prev.text[-PRECEDING_CHARS:] + " " + first.text] if prev else []
+    lead = [_join_with_overlap(prev.text[-PRECEDING_CHARS:], first.text)] if prev else []
     claim.context = quote_context(claim.quotes[0], lead + texts)
     return rewording_issue(claim)
 
@@ -539,9 +552,9 @@ def run_critic(content: FicheContent, critic: LLMClient) -> tuple[FicheContent, 
 # --- génération ---------------------------------------------------------------
 
 def _split_ellipsis_quotes(raw: dict, chunks_by_id: dict[str, Chunk]) -> dict:
-    """Découpe une citation jointe par « ... » en plusieurs extraits contigus si chacun figure mot pour mot
-    dans les fragments cités (sans dépasser MAX_QUOTES). Sinon la citation d'origine reste inchangée et
-    sera rejetée par verify_claim."""
+    """Nettoie les « ... » en début/fin d'un extrait contigu ou découpe une citation jointe par « ... » en
+    plusieurs extraits contigus si chacun figure mot pour mot dans les fragments cités (sans dépasser MAX_QUOTES).
+    Sinon la citation d'origine reste inchangée et sera rejetée par verify_claim."""
     def fix_item(item):
         if not isinstance(item, dict):
             return item
@@ -551,7 +564,11 @@ def _split_ellipsis_quotes(raw: dict, chunks_by_id: dict[str, Chunk]) -> dict:
             return item
         texts = [chunks_by_id[c].text for c in cids]
         if len(texts) > 1:
-            texts.append(" ".join(texts))
+            joined = texts[0]
+            for t in texts[1:]:
+                joined = _join_with_overlap(joined, t)
+            texts.append(joined)
+            texts.append(" ".join(chunks_by_id[c].text for c in cids))
         expanded: list[str] = []
         for q in quotes:
             if not isinstance(q, str) or not _ELLIPSIS.search(q):
@@ -559,7 +576,7 @@ def _split_ellipsis_quotes(raw: dict, chunks_by_id: dict[str, Chunk]) -> dict:
                 continue
             parts = [p.strip(" .,;:\"'") for p in _ELLIPSIS.split(q)]
             parts = [p for p in parts if len(_norm(p)) >= MIN_QUOTE_CHARS]
-            if len(parts) < 2 or not all(match_quote(p, texts) for p in parts):
+            if not parts or not all(match_quote(p, texts) for p in parts):
                 return item
             expanded.extend(parts)
         if len(expanded) > MAX_QUOTES:
@@ -643,7 +660,9 @@ def reverify(fiche: Fiche, chunks: list[Chunk]) -> Fiche:
             raw[field].append(item)
     others: list[UnsupportedClaim] = []
     for u in fiche.unsupported:
-        if u.reason.startswith("relecture") or u.field not in (*SINGLE_FIELDS, *LIST_FIELDS):
+        # Si la fiche a déjà été relue, on ne réintègre pas en silence une affirmation jamais soumise au relecteur.
+        if (fiche.critic_status == "done" or u.reason.startswith("relecture")
+                or u.field not in (*SINGLE_FIELDS, *LIST_FIELDS)):
             others.append(u)
         elif u.field in SINGLE_FIELDS and raw[u.field] is None:
             raw[u.field] = u.claim

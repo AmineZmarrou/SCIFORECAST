@@ -86,10 +86,27 @@ def split_spans(text: str, size: int, overlap: int) -> list[tuple[int, int]]:
             cut = text.rfind(". ", start + size // 2, end)
             if cut != -1:
                 end = cut + 1
+            else:
+                space = text.rfind(" ", start + size // 2, end)
+                if space != -1:
+                    end = space
         spans.append((start, end))
         if end >= len(text):
             break
-        start = max(end - overlap, start + 1)
+        raw_start = max(end - overlap, start + 1)
+        if raw_start > 0 and raw_start < len(text) and not text[raw_start - 1].isspace():
+            ws = text.rfind(" ", start + 1, raw_start)
+            if ws != -1:
+                next_start = ws + 1
+            else:
+                ws_after = text.find(" ", raw_start, end)
+                next_start = ws_after + 1 if ws_after != -1 else raw_start
+        else:
+            next_start = raw_start
+        # Ignorer les espaces de tête éventuels et garantir une progression stricte.
+        while next_start < len(text) and text[next_start].isspace():
+            next_start += 1
+        start = max(next_start, start + 1)
     return spans
 
 

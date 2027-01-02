@@ -32,7 +32,14 @@ def choose(rows, available):
                            mape=sum(relative)/len(relative) if relative else None,
                            beats_baseline=mae < baseline, eligible=eligible))
     scores.sort(key=lambda s: s["mae"])
-    return next((s["model"] for s in scores if s["eligible"]), BASELINE), scores
+    eligible = [s for s in scores if s["eligible"]]
+    if not eligible:
+        return BASELINE, scores
+    best_mae = eligible[0]["mae"]
+    # Départage les quasi-ex æquo (écart relatif ≤ 1 % de la MAE) par nombre de victoires puis MAPE.
+    near = [s for s in eligible if s["mae"] <= best_mae * 1.01]
+    near.sort(key=lambda s: (-s["wins"], s["mape"] if s["mape"] is not None else float("inf"), s["mae"]))
+    return near[0]["model"], scores
 
 
 def interval(value, errors):

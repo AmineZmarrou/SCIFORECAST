@@ -107,7 +107,8 @@ def repair_fiche(fiche: Fiche, chunks: list[Chunk], writer: LLMClient, critic: L
             continue
 
     proposed: dict[str, list[Claim]] = {f: [] for f in (*SINGLE_FIELDS, *LIST_FIELDS)}
-    origin: dict[str, int] = {}  # nouvelle phrase -> indice de l'affirmation rejetée d'origine
+    origin: dict[tuple[str, str], int] = {}  # (champ, nouvelle phrase) -> indice d'origine
+    replaced: set[int] = set()  # indices déjà remplacés par une tentative échouée (évite le double compte)
     new_rejections: list[UnsupportedClaim] = []
     for n, (idx, field, claim, _) in enumerate(cands, start=1):
         r = repairs.get(n)
@@ -121,16 +122,21 @@ def repair_fiche(fiche: Fiche, chunks: list[Chunk], writer: LLMClient, critic: L
                                        "repaired_from": claim.statement, "match": None})
         reason = verify_claim(new, allowed, chunks_by_id)
         if reason:
+            replaced.add(idx)
             new_rejections.append(UnsupportedClaim(field=field, claim=new.model_dump(), reason=f"réparation : {reason}"))
             continue
         if field in SINGLE_FIELDS and (getattr(base.content, field) or proposed[field]):
             continue  # champ déjà rempli
         proposed[field].append(new)
-        origin[statement] = idx
+        origin[(field, statement)] = idx
 
     to_check = FicheContent(**{f: (proposed[f][0] if proposed[f] else None) for f in SINGLE_FIELDS},
                             **{f: proposed[f] for f in LIST_FIELDS})
     accepted, critic_rejected, critic_usage = run_critic(to_check, critic)
+    for u in critic_rejected:
+        stmt = str((u.claim or {}).get("statement") or "")
+        if (u.field, stmt) in origin:
+            replaced.add(origin[(u.field, stmt)])
     new_rejections += [u.model_copy(update={"reason": f"réparation : {u.reason}"}) for u in critic_rejected]
 
     content = base.content
@@ -143,12 +149,12 @@ def repair_fiche(fiche: Fiche, chunks: list[Chunk], writer: LLMClient, critic: L
         if field in SINGLE_FIELDS:
             if getattr(content, field) is None:
                 setattr(content, field, claim)
-                used.add(origin[claim.statement])
+                used.add(origin[(field, claim.statement)])
         elif len(getattr(content, field)) < LIMITS[field]:
             getattr(content, field).append(claim)
-            used.add(origin[claim.statement])
+            used.add(origin[(field, claim.statement)])
 
-    base.unsupported = [u for i, u in enumerate(base.unsupported) if i not in used] + new_rejections
+    base.unsupported = [u for i, u in enumerate(base.unsupported) if i not in (used | replaced)] + new_rejections
     base.repair_usage = {"writer": resp.usage, "critic": critic_usage, "candidates": len(cands),
                          "accepted": len(used)}
     return base

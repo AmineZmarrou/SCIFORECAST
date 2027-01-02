@@ -288,8 +288,14 @@ def _trends(d: dict) -> str:
             f"<tr><td>{e(s['model'])}</td><td>{s['mae'] * 100:.4f}</td><td>{s['n']}</td>"
             f"<td>{'baseline' if s['model'] == 'naive' else ('oui' if s['beats_baseline'] else 'non')}</td></tr>"
             for s in t["scores"]) + "</table>"
-    out += ("<table><tr><th>Année</th><th>Part prévue</th><th>Intervalle empirique 80 %</th></tr>" + "".join(
-        f"<tr><td>{f['year']}</td><td>{f['value'] * 100:.2f} %</td><td>"
+    by_h = t.get("by_horizon") or {}
+    if len(by_h) > 1:
+        out += "<ul>" + "".join(
+            f"<li><b>Horizon {e(h['horizon'])} an(s) :</b> {e(h['chosen_model'])} — {e(h['chosen_reason'])}</li>"
+            for h in sorted(by_h.values(), key=lambda x: x["horizon"])) + "</ul>"
+    out += ("<table><tr><th>Année</th><th>Modèle</th><th>Part prévue</th><th>Intervalle empirique 80 %</th></tr>" + "".join(
+        f"<tr><td>{f['year']}</td><td>{e(f.get('model') or t.get('chosen_model') or '—')}</td>"
+        f"<td>{f['value'] * 100:.2f} %</td><td>"
         + (f"{f['low'] * 100:.2f} – {f['high'] * 100:.2f} %" if f.get("low") is not None else "non estimable") + "</td></tr>"
         for f in t["forecast"]) + "</table>") if t["forecast"] else (
         "<p class='status'>Aucune année future dans cet horizon. Actualisez les tendances.</p>" if t.get("chosen_model")
@@ -308,13 +314,18 @@ def _trends(d: dict) -> str:
         out += "<p class='muted'>Intervalle empirique indicatif, uniquement à partir de huit erreurs historiques au même horizon. La couverture future reste inconnue.</p>"
     kw = (d["keywords"] or {}).get("keywords")
     if kw:
+        from ..trends.keywords import MIN_DECLINE_COUNT
+
         p_info = ""
         if kw.get("periods"):
             p0, p1 = kw["periods"][0], kw["periods"][-1]
             p_info = f" (parts relatives : {p0['start']}–{p0['end']} vs {p1['start']}–{p1['end']})"
-        out += f"<p><b>Mots-clés en forte hausse{e(p_info)}</b> : " + e(", ".join(
-            f"{k['label']} (×{k['growth']:.1f})" if k.get("growth") else f"{k['label']} (nouveau)" for k in kw["emerging"][:8]))
-        out += "</p><p><b>En recul (part relative)</b> : " + e(", ".join(f"{k['label']} (×{k['decline']:.2f})" for k in kw["declining"][:8])) + "</p>"
+        em = [f"{k['label']} (×{k['growth']:.1f})" if k.get("growth") else f"{k['label']} (nouveau)"
+              for k in kw["emerging"][:8]]
+        dec = [f"{k['label']} (×{k['decline']:.2f})"
+               for k in kw["declining"] if (k.get("start_count") is None or k["start_count"] >= MIN_DECLINE_COUNT)][:8]
+        out += f"<p><b>Mots-clés en forte hausse{e(p_info)}</b> : " + e(", ".join(em) or "aucun")
+        out += "</p><p><b>En recul (part relative)</b> : " + e(", ".join(dec) or "aucun") + "</p>"
     return out + _networks(d)
 
 

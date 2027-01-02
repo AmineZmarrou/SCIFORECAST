@@ -90,34 +90,39 @@ _NEGATION_BEFORE = re.compile(
 
 
 # synthesis-v5 : contrôles déterministes des nuances (docs/J3/J3_regles_corpus3.md, point 1)
+# « suggested by » / « suggests by » relèvent de l'attribution passive, pas d'une atténuation épistémique.
 _HEDGE = re.compile(r"\b(may|can|could|might|potential(?:ly)?|possibl[ey]|close to|comparable|approximately|"
-                    r"up to|suggests?|suggested)\b", re.IGNORECASE)
+                    r"up to|suggests?(?!\s+by\b)|suggested(?!\s+by\b))\b", re.IGNORECASE)
 _FREQUENCY = re.compile(r"\b(often|usually|generally|always|typically|commonly|widely)\b", re.IGNORECASE)
 _PARAM = re.compile(r"\b([A-Za-zεδλαβ][\w\-]*)\s*(?:=|is set to|of)\s*(\d+(?:\.\d+)?)\b")
+_THOUSANDS_COMMA = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
 _NUMBER = re.compile(r"(?<![\w.])(\d+(?:[.,]\d+)?)(?![\w.]*[A-Za-z]{2,})")
 _ID = re.compile(r"\bW\d+(?:#\d+)?\b")
 
 
 def _numbers(text: str) -> set[str]:
-    return {n.replace(",", ".").rstrip("0").rstrip(".") or "0" for n in _NUMBER.findall(_ID.sub(" ", text))}
+    cleaned = _THOUSANDS_COMMA.sub("", _ID.sub(" ", text))
+    return {n.replace(",", ".").rstrip("0").rstrip(".") or "0" for n in _NUMBER.findall(cleaned)}
 
 
-def nuance_violation(text: str, cited: list[str]) -> str | None:
+def nuance_violation(text: str, cited: list[str], *, check_hedges: bool = True,
+                     allowed_numbers: set[str] | None = None) -> str | None:
     """Raison du rejet si la phrase perd une atténuation, ajoute une fréquence, omet la valeur d'un paramètre ou
     invente un nombre par rapport aux affirmations citées ; None sinon."""
     if not cited:
         return None
-    if any(_HEDGE.search(c) for c in cited) and not _HEDGE.search(text):
+    if check_hedges and any(_HEDGE.search(c) for c in cited) and not _HEDGE.search(text):
         return "atténuation de l'affirmation perdue (may, can, close to…)"
     added = {m.lower() for m in _FREQUENCY.findall(text)} - {m.lower() for c in cited for m in _FREQUENCY.findall(c)}
     if added:
         return f"quantificateur ajouté : {', '.join(sorted(added))}"
     sent_numbers = _numbers(text)
     for c in cited:
-        for name, value in _PARAM.findall(c):
+        for name, value in _PARAM.findall(_THOUSANDS_COMMA.sub("", c)):
             if (value.rstrip("0").rstrip(".") if "." in value else value) not in sent_numbers:
                 return f"valeur de paramètre omise : {name} = {value}"
-    invented = sent_numbers - set().union(*(_numbers(c) for c in cited))
+    allowed = set().union(*(_numbers(c) for c in cited)) | (allowed_numbers or set())
+    invented = sent_numbers - allowed
     if invented:
         return f"nombre absent des affirmations citées : {', '.join(sorted(invented))}"
     return None
@@ -296,20 +301,26 @@ Rules:
 - relations: a "contradiction" exists only if two sets of claims cannot both hold under the same
   conditions. If they can both hold (different scope, domain, model type, kind of evidence), it is a
   "nuance". Both sides must be about the SAME question: never build a trade-off or tension between two
-  independent ideas. Give the conditions of comparability. side_a and side_b must be disjoint.
+  independent ideas. Give the conditions of comparability. side_a and side_b must contain ONLY claim ids
+  (e.g. "W123#04", never claim text), must be disjoint, and must come from DIFFERENT papers (the prefix
+  before "#" is the paper id).
 - gaps: cite only explicitly reported limitations or future work. If none are stated, return [].
 
 Return ONLY JSON:
-{"summary": [{"text": str, "claim_ids": [str]}],
- "shared_points": [{"text": str, "claim_ids": [str]}],
- "relations": [{"kind": "contradiction"|"nuance", "topic": str, "side_a": [str], "side_b": [str],
+{"summary": [{"text": str, "claim_ids": ["W123#04"]}],
+ "shared_points": [{"text": str, "claim_ids": ["W123#04", "W456#02"]}],
+ "relations": [{"kind": "contradiction"|"nuance", "topic": str, "side_a": ["W123#04"], "side_b": ["W456#02"],
                 "explanation": str, "conditions": str}],
- "gaps": [{"text": str, "claim_ids": [str]}]}
+ "gaps": [{"text": str, "claim_ids": ["W123#04"]}]}
 At most 4 summary sentences, 4 shared points, 4 relations, 2 gaps. Write in English.
 """
 
 def cross_prompt(profile: TopicProfile = XAI) -> str:
-    return _CROSS_TEMPLATE.replace("{domain}", short_domain(profile))
+    base = _CROSS_TEMPLATE.replace("{domain}", short_domain(profile))
+    if profile.slug == XAI.slug:
+        return base
+    return (base + 'side_a and side_b must contain ONLY claim ids (e.g. ["W123#04"], never claim text) '
+            'from DIFFERENT papers (prefix before "#").\n')
 
 
 def short_domain(profile: TopicProfile) -> str:
@@ -540,7 +551,8 @@ def _cited_papers(syntheses: list["ThemeSynthesis"], relations: list[Relation]) 
 # --- contrôles du code ------------------------------------------------------------
 
 def check_sentence(item: dict, theme_ids: set[str], min_papers: int = 1,
-                   statements: dict[str, str] | None = None) -> tuple[Sentence | None, str | None]:
+                   statements: dict[str, str] | None = None,
+                   *, check_hedges: bool = True) -> tuple[Sentence | None, str | None]:
     """`statements` (synthesis-v5) : énoncés des affirmations, pour le contrôle des nuances."""
     text = str(item.get("text") or "").strip()
     ids = [i for i in item.get("claim_ids") or [] if isinstance(i, str)]
@@ -557,7 +569,7 @@ def check_sentence(item: dict, theme_ids: set[str], min_papers: int = 1,
     if _papers(ids) < min_papers:
         return None, f"point partagé soutenu par {_papers(ids)} article(s) ; au moins {min_papers} requis"
     if statements is not None:
-        why = nuance_violation(text, [statements[i] for i in ids if i in statements])
+        why = nuance_violation(text, [statements[i] for i in ids if i in statements], check_hedges=check_hedges)
         if why:
             return None, f"nuance (v5) : {why}"
     return Sentence(text=text, claim_ids=list(dict.fromkeys(ids)), n_papers=_papers(ids)), None
@@ -655,8 +667,10 @@ def analyse_theme(theme: Theme, by_id: dict[str, ClaimRecord], llm: LLMClient) -
     for key in ("summary", "shared_points", "gaps"):
         for item in raw.get(key) or []:
             item = item if isinstance(item, dict) else {}
+            # Les lacunes constatent une limite explicite ou une absence : ne pas exiger de répéter « can/may ».
             s, why = check_sentence(item, ids, min_papers=2 if key == "shared_points" else 1,
-                                    statements={i: by_id[i].statement for i in ids})
+                                    statements={i: by_id[i].statement for i in ids},
+                                    check_hedges=(key != "gaps"))
             if s:
                 getattr(ts, key).append(s)
             else:
@@ -799,8 +813,10 @@ def check_relation_texts(syntheses: list["ThemeSynthesis"], cross: list[Relation
     usage = check_sentences(sents, by_id, critic, second)
     for r, s in zip(rels, sents):
         r.explanation_check, r.explanation_note = s.check, s.check_note
+        years = {str(by_id[i].year) for i in r.side_a + r.side_b if i in by_id}
         why = nuance_violation(f"{r.topic}: {r.explanation} {r.conditions}",
-                               [by_id[i].statement for i in r.side_a + r.side_b])  # synthesis-v5
+                               [by_id[i].statement for i in r.side_a + r.side_b],
+                               allowed_numbers=years)  # synthesis-v5
         if why and r.explanation_check == "supported":
             r.explanation_check, r.explanation_note = "partial", f"nuance (v5) : {why}"
     for ts in syntheses:
@@ -849,7 +865,8 @@ def source_overview(claims: list[ClaimRecord]) -> ThemeSynthesis:
     for c in selected.values():
         quote = next(q.strip() for q in c.quotes if q.strip())
         excerpts.append(Sentence(text=f"{c.title} ({c.year}) — « {quote} »",
-                                 claim_ids=[c.claim_id], n_papers=1))
+                                 claim_ids=[c.claim_id], sources={c.claim_id: list(c.quotes)},
+                                 source_titles={c.claim_id: c.title}, n_papers=1))
     return ThemeSynthesis(theme=theme, n_papers=len(selected), contributions=excerpts,
                           evidence=dict(Counter(c.kind for c in selected.values())))
 

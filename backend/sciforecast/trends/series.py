@@ -100,14 +100,14 @@ def build_series(raw: dict[str, dict[int, int]], year_start: int, year_end: int,
         points.append(YearPoint(
             year=y, counts=counts, share=share, share_all=share_all, complete=complete,
             coverage_change=change,
-            coverage_break=bool(complete and change is not None and change > COVERAGE_JUMP),
+            coverage_break=bool(complete and change is not None and abs(change) > COVERAGE_JUMP),
             denominator_change=denom_change,
             denominator_break=bool(complete and denom_change is not None and abs(denom_change) > DENOMINATOR_JUMP),
         ))
         prev_all = counts["all"] or None
         prev_ai = counts["ai"] or None
     notes = [f"{today.year} incomplète au {today.isoformat()} : exclue des modèles."] if year_end >= today.year else []
-    notes += [f"{p.year} : total OpenAlex +{p.coverage_change:.0%} sur un an, rupture de couverture probable ; "
+    notes += [f"{p.year} : total OpenAlex {p.coverage_change:+.0%} sur un an, rupture de couverture probable ; "
               "les comptes bruts de cette année ne sont pas comparables aux précédents." for p in points if p.coverage_break]
     notes += [f"{p.year} : dénominateur de référence {p.denominator_change:+.0%} sur un an, "
               "variation forte de la sous-discipline qui peut fausser la part." for p in points if p.denominator_break]

@@ -31,8 +31,9 @@ def _short_paper_label(record: ClaimRecord) -> str:
 
 
 def _clean_prose_ids(text: str, sources: dict[str, ClaimRecord]) -> str:
-    """Retire les identifiants entre crochets et remplace les IDs bruts en début/milieu de phrase par un libellé lisible."""
+    """Retire les identifiants entre crochets/parenthèses et remplace les IDs bruts par un libellé lisible."""
     cleaned = re.sub(r'''\s*\[["']?W\d+(?:#\d+)?(?:\s*,\s*["']?W\d+(?:#\d+)?)*["']?\]''', "", text)
+    cleaned = re.sub(r'''\s*\(["']?W\d+(?:#\d+)?(?:\s*,\s*["']?W\d+(?:#\d+)?)*["']?\)''', "", cleaned)
     by_paper = {c.paper_id: c for c in sources.values()}
     # Remplacer uniquement les IDs connus, des plus longs (W123#04) aux plus courts (W123).
     keys = sorted({*sources.keys(), *by_paper.keys()}, key=len, reverse=True)
@@ -41,6 +42,8 @@ def _clean_prose_ids(text: str, sources: dict[str, ClaimRecord]) -> str:
         if rec is None:
             continue
         cleaned = re.sub(rf"\b{re.escape(key)}\b", _short_paper_label(rec), cleaned)
+    # Éviter les répétitions immédiates du même libellé (« “Titre” (2026), “Titre” (2026) »).
+    cleaned = re.sub(r"(“[^”]+” \(\d{4}\))(?:\s*(?:,|and|et)\s*\1)+", r"\1", cleaned)
     return " ".join(cleaned.split())
 
 
@@ -57,14 +60,15 @@ def _label_is_safe(label: str, records: list[ClaimRecord]) -> bool:
     return any(w[:4] in prefixes for w in words)
 
 
-def unsupported(text: str, ids: list[str], sources: dict[str, ClaimRecord]) -> str | None:
+def unsupported(text: str, ids: list[str], sources: dict[str, ClaimRecord],
+                *, allowed_numbers: set[str] | None = None) -> str | None:
     if not text.strip() or not ids or any(i not in sources for i in ids):
         return "texte ou preuve manquante"
     papers = {sources[i].paper_id for i in ids}
     if set(REFERENCE.findall(text)) - set(ids) - papers:
         return "référence dans la phrase absente des preuves"
     quotes = " ".join(q for i in ids for q in sources[i].quotes)
-    if numbers(text) - numbers(quotes):
+    if numbers(text) - (numbers(quotes) | (allowed_numbers or set())):
         return "nombre ou pourcentage absent des citations"
     return None
 
@@ -96,7 +100,11 @@ def finalize(s: Synthesis, claims: list[ClaimRecord]) -> None:
     def relations(items, rejected):
         valid = []
         for r in items:
-            reason = unsupported(f"{r.topic} {r.explanation} {r.conditions}", r.side_a + r.side_b, by_id)
+            ids = r.side_a + r.side_b
+            years = {str(by_id[i].year) for i in ids if i in by_id}
+            reason = (unsupported(f"{r.topic} {r.explanation}", ids, by_id)
+                      or unsupported(r.conditions, ids, by_id, allowed_numbers=years) if r.conditions.strip() else
+                      unsupported(f"{r.topic} {r.explanation}", ids, by_id))
             a, b = ({i.split("#")[0] for i in side} for side in (r.side_a, r.side_b))
             if not a or not b or a & b or r.explanation_check != "supported" or r.validation != r.kind:
                 reason = "comparaison non validée entre sources distinctes"
@@ -107,6 +115,17 @@ def finalize(s: Synthesis, claims: list[ClaimRecord]) -> None:
         return valid
 
     for t in s.themes:
+        # Un aperçu littéral déjà construit par source_overview n'est pas une synthèse LLM à rejeter.
+        if (t.theme.label == "Extraits par article" and t.contributions
+                and all(s_.check is None and s_.claim_ids and all(i in by_id for i in s_.claim_ids)
+                        for s_ in t.contributions)
+                and not t.summary and not t.shared_points and not t.relations and not t.gaps):
+            for s_ in t.contributions:
+                s_.sources = {i: by_id[i].quotes for i in s_.claim_ids}
+                s_.source_titles = {i: by_id[i].title for i in s_.claim_ids}
+            assigned.update(i for s_ in t.contributions for i in s_.claim_ids)
+            kept.append(t)
+            continue
         used = set()
         seen = set()
         for key in SENTENCE_KEYS:
@@ -115,11 +134,8 @@ def finalize(s: Synthesis, claims: list[ClaimRecord]) -> None:
                 ids = list(dict.fromkeys(sentence.claim_ids))
                 reason = unsupported(sentence.text, ids, by_id)
                 papers = {i.split("#")[0] for i in ids}
-                normalized = " ".join(sentence.text.casefold().split())
                 if sentence.check != "supported":
                     reason = "relecture manquante ou défavorable"
-                elif normalized in seen:
-                    reason = "phrase répétée"
                 elif key == "shared_points" and len(papers) < 2:
                     reason = "moins de deux articles distincts"
                 elif key == "gaps" and not all(i in by_id and by_id[i].field in
@@ -139,6 +155,10 @@ def finalize(s: Synthesis, claims: list[ClaimRecord]) -> None:
                         sentence.check = None
                         sentence.check_note = "Citation littérale, sans reformulation."
                 sentence.text = _clean_prose_ids(sentence.text, {i: by_id[i] for i in ids})
+                normalized = " ".join(sentence.text.casefold().split())
+                if normalized in seen:
+                    t.rejected.append(Rejected(item=sentence.model_dump(), reason="phrase répétée"))
+                    continue
                 seen.add(normalized)
                 sentence.claim_ids, sentence.n_papers = ids, len(papers)
                 sentence.sources = {i: by_id[i].quotes for i in ids}
@@ -158,7 +178,8 @@ def finalize(s: Synthesis, claims: list[ClaimRecord]) -> None:
         t.n_papers = len({r.paper_id for r in records})
         t.evidence = dict(Counter(r.kind for r in records))
         # La définition proposée avant les rejets peut mentionner des travaux désormais absents.
-        t.theme.definition = (f"{len(used)} affirmations issues de {t.n_papers} articles."
+        accord = "affirmation issue" if len(used) == 1 else "affirmations issues"
+        t.theme.definition = (f"{len(used)} {accord} de {t.n_papers} articles."
                               if t.n_papers > 1 else "Apport d’un seul article, sans généralisation.")
         if not (t.n_papers > 1 and _label_is_safe(t.theme.label, records)):
             t.theme.label = heading(t, records)

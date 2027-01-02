@@ -67,4 +67,19 @@ def published_trends(report: dict, today: date | None = None) -> dict:
     # Préserver l'horizon réel du modèle et ses intervalles. Ne jamais décaler les dates.
     for key in ("forecast", "baseline_forecast"):
         result[key] = [f for f in report.get(key, []) if f["year"] > year and f["year"] not in partial]
+    if report.get("policy") == "strict-v1" and result.get("forecast"):
+        models_used = list(dict.fromkeys(f.get("model") for f in result["forecast"] if f.get("model")))
+        if len(models_used) > 1:
+            notes.append("Les horizons utilisent des modèles différents ("
+                         + ", ".join(f"{f['year']} : {f['model']}" for f in result["forecast"])
+                         + ") ; la courbe relie ces estimations séparées.")
+        complete = [p for p in points if p["complete"] and p.get("share") not in (None, 0)]
+        if complete:
+            base_share = complete[-1]["share"]
+            extreme = [f for f in result["forecast"]
+                       if f["value"] > base_share * 2.0 or f["value"] < base_share * 0.5]
+            if extreme:
+                detail = ", ".join(f"{f['year']} : {f['value']:.2%} ({f['value'] / base_share:.1f}×)" for f in extreme)
+                notes.append(f"Extrapolation marquée par rapport à {complete[-1]['year']} ({base_share:.2%}) : {detail}. "
+                             "L'intervalle additif a été estimé sur des niveaux passés possiblement plus faibles.")
     return result

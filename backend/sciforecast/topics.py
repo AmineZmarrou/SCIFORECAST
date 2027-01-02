@@ -85,18 +85,27 @@ def _slug(term: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", term.lower()).strip("-")
 
 
-def infer_profile(client, session: dict) -> TopicProfile:
+def infer_profile(client, session: dict, today=None) -> TopicProfile:
     """Profil d'une session lancée depuis l'API, déduit d'OpenAlex (déterministe, sans LLM) :
-    - discipline de référence : sous-discipline la plus fréquente parmi les travaux de la requête ;
+    - discipline de référence : sous-discipline la plus fréquente parmi les travaux de la requête sur une
+      fenêtre historique représentative (au moins 5 années complètes : une seule année incomplète comme 2026
+      peut biaiser la référence vers un domaine émergent) ;
     - mots-clés exclus : ceux qui reformulent la requête (mêmes termes) ;
     - sujets exclus : sujets OpenAlex dont le nom contient un terme de la requête.
     Ces choix sont enregistrés avec le profil et rapportés dans les tendances."""
+    from datetime import date
+
     from .models import session_expression
     from .trends.series import BASE_FILTER
 
     f = session["filters"]
+    today = today or date.today()
+    last_complete = today.year - 1
+    y_start, y_end = f["year_start"], f["year_end"]
+    if y_end - y_start < 4 or y_end >= today.year:
+        y_start, y_end = last_complete - 9, last_complete
     query = session_expression(f)  # mêmes résultats que la collecte, mots-clés compris
-    base = f"title_and_abstract.search:{query},{BASE_FILTER},publication_year:{f['year_start']}-{f['year_end']}"
+    base = f"title_and_abstract.search:{query},{BASE_FILTER},publication_year:{y_start}-{y_end}"
     sub = client._get("/works", {"filter": base, "group_by": "primary_topic.subfield.id"}).get("group_by") or []
     sub = [g for g in sub if str(g.get("key") or "").rstrip("/").rsplit("/", 1)[-1].isdigit()]
     if not sub:

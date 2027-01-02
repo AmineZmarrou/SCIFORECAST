@@ -105,8 +105,11 @@ class LLMClient:
                     content = data["choices"][0]["message"].get("content") or ""
                     return LLMResponse(content=content, model=data.get("model", self.model),
                                        usage=data.get("usage") or {}, fingerprint=data.get("system_fingerprint"))
-                # Groq renvoie 400 « json_validate_failed » quand une génération sort du JSON : réessayable.
-                json_failed = resp.status_code == 400 and "json_validate_failed" in resp.text
+                # Groq renvoie 400 « json_validate_failed » / « Failed to generate JSON » quand une génération sort du JSON : réessayable.
+                resp_lower = resp.text.lower()
+                json_failed = resp.status_code == 400 and (
+                    "json_validate_failed" in resp_lower or "failed to generate json" in resp_lower
+                )
                 if resp.status_code not in RETRY_STATUS and not (json_failed and attempt < 2):
                     raise LLMError(f"HTTP {resp.status_code} : {resp.text[:300]}")
                 last = "JSON invalide généré" if json_failed else f"HTTP {resp.status_code}"

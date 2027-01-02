@@ -84,6 +84,7 @@ export default function ForecastsPage({ sessionId }: { sessionId: string }) {
   const smallStart = startTotal !== undefined && startTotal < 100 ? startTotal : null;
 
   const lastForecast = d.forecast.at(-1);
+  const distinctModels = new Set(d.forecast.map((f) => f.model)).size > 1;
   const singleInterval = d.forecast.find((f) => f.low !== null && f.high !== null);
   const bias = d.forecast.find((f) => f.bias)?.bias ?? null;
 
@@ -371,13 +372,19 @@ export default function ForecastsPage({ sessionId }: { sessionId: string }) {
         </div>
       )}
       {!noForecast && <>
+      {admin && distinctModels && (
+        <p className="muted small">
+          Les horizons ci-dessous utilisent des modèles distincts : chaque ligne précise le modèle retenu pour son échéance.
+        </p>
+      )}
       <div className="table-wrap">
         <table>
-          <thead><tr><th>Année</th><th className="text-right">Part prévue</th><th className="text-right">Intervalle 80 %</th></tr></thead>
+          <thead><tr><th>Année</th>{admin && <th>Modèle</th>}<th className="text-right">Part prévue</th><th className="text-right">Intervalle 80 %</th></tr></thead>
           <tbody>
             {d.forecast.map((f) => (
               <tr key={f.year}>
                 <td className="font-medium tabular-nums">{f.year}</td>
+                {admin && <td className="muted text-xs">{f.model}</td>}
                 <td className="text-right font-medium tabular-nums">{pct(f.value)}</td>
                 <td className="muted text-right tabular-nums">{f.low !== null ? `${pct(f.low)} – ${pct(f.high)}` : "non estimable"}</td>
               </tr>
