@@ -2,7 +2,7 @@
 
 Plateforme de veille scientifique : elle collecte des articles, en tire des fiches citées, les synthétise et prévoit l'évolution d'un sujet, en gardant chaque affirmation reliée à un passage source.
 
-[Démarrage avec Docker](#5-démarrage-rapide-docker) · [Cahier des charges](docs/cahier-des-charges.pdf) · [Rapport](docs/rapport.pdf) · [Architecture globale](docs/images/architecture-globale.png)
+[Démarrage avec Docker](#5-démarrage-rapide-docker) · [Cahier des charges](docs/cahier-des-charges.pdf) · [Rapport](docs/rapport.pdf) · [Architecture globale](docs/images/architecture-globale.png) · [Vidéo de démonstration](docs/videos/SciForecast_AI_Demonstration_V2.mp4)
 
 ## État du projet (2027-01-02)
 
@@ -406,7 +406,7 @@ backend/sciforecast/
 backend/tests/      tests pytest (dont test_defense_improvements.py et test_architecture_v1.py)
 backend/scripts/    exploitation (racine), audits/évaluations (audit/), données/tendances (trends/)
 frontend/           React (src/), tests navigateur (e2e/), logo (public/, design/)
-docs/               cahier des charges et rapport en PDF, architecture et captures dans images/
+docs/               cahier des charges et rapport en PDF, architecture et captures dans images/, vidéo de démonstration dans videos/
 traefik/            configuration de la passerelle (rate-limit, LB)
 observability/      configuration Prometheus et dashboards Grafana pré-provisionnés
 db/                 init_schemas.sql (isolation logique des schémas PostgreSQL)
